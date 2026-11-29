@@ -1,0 +1,13 @@
+# Local environment variables and credentials
+.env
+.env.*
+!.env.example
+
+# Tool/build output
+.vercel/
+node_modules/
+.DS_Store
+Thumbs.db
+
+# Supabase CLI local state
+supabase/.temp/

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<title>NEXUS | تواصل بمستوى آخر</title>
+<link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Reem+Kufi:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="luxe.css">
+</head>
+<body>
+<div id="splash" class="splash" aria-hidden="true"><div class="seal"><span class="mark">N</span></div><span class="word">NEXUS</span><i></i></div>
+<canvas id="stars" aria-hidden="true"></canvas>
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+
+<section id="auth" class="auth">
+  <div class="hero">
+    <div class="brand"><span class="mark">N</span><span class="word">NEXUS</span></div>
+    <h1>محادثاتك تستحق<br><em>مكانًا أرقى.</em></h1>
+    <p>غرفة عامة تجمع المجتمع، ورسائل خاصة، وصور ومشاركة لحظية في مساحة صُممت بعناية.</p>
+    <div class="stage" id="stage" aria-hidden="true">
+      <div class="glass g-main">
+        <div class="g-head"><span class="dot"></span><b>الغرفة العامة</b></div>
+        <p class="g-in">جاهزين للإطلاق الليلة؟ 🚀</p>
+        <p class="g-out">كل شيء جاهز ✨</p>
+        <p class="g-in">التصميم تحفة 👑</p>
+        <p class="g-typing"><i></i><i></i><i></i></p>
+      </div>
+      <div class="glass g-float a" data-icon="lock">صلاحيات يحميها السيرفر</div>
+      <div class="glass g-float b" data-icon="mail">دخول ببريد مؤكد</div>
+      <div class="glass g-float c" data-icon="bolt">تواصل لحظي</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="mobile-brand brand"><span class="mark">N</span><span class="word">NEXUS</span></div>
+    <h2 id="auth-title">أهلًا بعودتك</h2>
+    <p id="auth-sub" class="muted">سجّل دخولك للمتابعة</p>
+    <div class="tabs" id="tabs">
+      <button type="button" data-mode="login" class="on">تسجيل الدخول</button>
+      <button type="button" data-mode="signup">حساب جديد</button>
+    </div>
+    <form id="auth-form" novalidate>
+      <label id="f-name" hidden>الاسم<input id="in-name" maxlength="40" autocomplete="name" placeholder="مثال: محمد إبراهيم"></label>
+      <label id="f-email">البريد الإلكتروني<input id="in-email" type="email" dir="ltr" autocomplete="email" placeholder="name@gmail.com"></label>
+      <label id="f-code" hidden>رمز التأكيد المرسل لبريدك<input id="in-code" class="code" dir="ltr" inputmode="numeric" maxlength="10" autocomplete="one-time-code" placeholder="000000"></label>
+      <label id="f-pass">كلمة المرور<input id="in-pass" type="password" dir="ltr" autocomplete="current-password" placeholder="••••••••••"></label>
+      <div class="meter" id="meter" hidden><i></i><i></i><i></i><i></i></div>
+      <p id="auth-msg" class="msg" role="alert"></p>
+      <button class="btn gold wide" id="auth-btn">دخول</button>
+      <button type="button" class="link" id="forgot">نسيت كلمة المرور؟</button>
+      <button type="button" class="link" id="resend" hidden>إعادة إرسال الرمز</button>
+      <button type="button" class="link" id="back" hidden>رجوع</button>
+    </form>
+  </div>
+</section>
+
+<div id="app" class="app" hidden>
+  <aside id="side" class="side">
+    <nav class="rail">
+      <span class="mark">N</span>
+      <button class="icon" id="quick" title="بحث سريع (Ctrl+K)" data-icon="search"></button>
+      <button class="icon crown" id="admin-btn" title="لوحة المالك" data-icon="crown" hidden></button>
+      <span class="grow"></span>
+      <button class="icon" id="settings-btn" title="المظهر" data-icon="palette"></button>
+      <button class="icon" id="theme" title="ليلي / نهاري" data-icon="moon"></button>
+      <button class="icon" id="logout" title="تسجيل الخروج" data-icon="logout"></button>
+    </nav>
+    <div class="list">
+      <header><span class="word">NEXUS</span><span class="pill" id="online-count">0 متصل</span></header>
+      <input id="member-search" class="search" placeholder="ابحث عن محادثة أو عضو…">
+      <div class="filters" id="filters">
+        <button data-f="all" class="on">الكل</button><button data-f="channel">العامة</button><button data-f="dm">الخاصة</button><button data-f="people">الأعضاء</button>
+      </div>
+      <div class="scroll" id="chat-list"></div>
+      <footer id="me"></footer>
+    </div>
+  </aside>
+  <div id="shade" class="shade"></div>
+
+  <main class="chat">
+    <header class="top">
+      <button class="icon only-mobile" id="menu" data-icon="menu" title="القائمة"></button>
+      <div id="room-avatar"></div>
+      <div class="titles"><h2 id="room-title"></h2><p id="room-sub"></p></div>
+      <input id="search" class="search" placeholder="بحث في المحادثة…">
+      <button class="icon" id="sound" data-icon="sound" title="الصوت"></button>
+      <button class="icon" id="info-btn" data-icon="info" title="معلومات المحادثة"></button>
+    </header>
+    <button id="pinned" class="pinned" hidden></button>
+    <div id="messages" class="messages" aria-live="polite"></div>
+    <button type="button" id="down" class="down" data-icon="down" title="لأحدث الرسائل" hidden></button>
+    <div id="typing" class="typing"></div>
+    <div id="reply" class="reply" hidden><span id="reply-text"></span><button class="icon" id="reply-x" data-icon="x" title="إلغاء"></button></div>
+    <div id="emojis" class="emojis" hidden></div>
+    <form id="composer" class="composer">
+      <button type="button" class="icon" id="emoji-btn" data-icon="smile" title="إيموجي"></button>
+      <button type="button" class="icon" id="attach" data-icon="image" title="صورة"></button>
+      <input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden>
+      <textarea id="text" rows="1" maxlength="2000" placeholder="اكتب رسالة…"></textarea>
+      <button class="send" data-icon="send" title="إرسال"></button>
+    </form>
+  </main>
+
+  <aside id="info" class="info">
+    <button class="icon" id="info-x" data-icon="x" title="إغلاق"></button>
+    <div id="info-body"></div>
+  </aside>
+</div>
+
+<dialog id="profile-dlg">
+  <h3>ملفي الشخصي</h3>
+  <div id="profile-preview"></div>
+  <label>الاسم<input id="profile-name" maxlength="40"></label>
+  <label>صورة شخصية<input type="file" id="profile-file" accept="image/jpeg,image/png,image/webp"></label>
+  <div class="row"><button class="btn gold" id="profile-save">حفظ</button><button class="btn" data-close>إغلاق</button></div>
+</dialog>
+
+<dialog id="admin-dlg">
+  <h3>لوحة تحكم المالك</h3>
+  <div class="stats" id="stats"></div>
+  <div id="meters"></div>
+  <div id="admin-users"></div>
+  <div class="row"><button class="btn danger" id="clear-room">تنظيف الغرفة العامة</button><button class="btn" data-close>إغلاق</button></div>
+</dialog>
+
+<dialog id="settings-dlg">
+  <h3>المظهر</h3>
+  <p class="muted">لون المنصة</p>
+  <div class="swatches" id="accents">
+    <button data-a="gold" title="ذهبي"></button><button data-a="emerald" title="زمردي"></button><button data-a="sapphire" title="ياقوتي أزرق"></button><button data-a="rose" title="وردي"></button>
+  </div>
+  <button class="btn" data-close>تم</button>
+</dialog>
+
+<dialog id="palette-dlg" class="palette">
+  <input id="palette-input" placeholder="ابحث عن الغرفة العامة أو عضو…" autocomplete="off">
+  <div id="palette-list"></div>
+</dialog>
+
+<dialog id="image-dlg"><img id="image-full" alt="صورة مكبرة"><button class="btn" data-close>إغلاق</button></dialog>
+<div id="toast" class="toast" role="status"></div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" crossorigin="anonymous"></script>
+<script src="backend.js"></script>
+<script src="app.js"></script>
+<script src="fx.js"></script>
+</body>
+</html>

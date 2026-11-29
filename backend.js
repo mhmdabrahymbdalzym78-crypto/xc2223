@@ -1,0 +1,138 @@
+/* طبقة البيانات: Supabase الحقيقي، أو وضع معاينة محلي عند ترك config.js فارغًا */
+'use strict';
+(() => {
+  const cfg = window.NEXUS_CONFIG || {};
+  const ok = r => { if (r.error) throw r.error; return r.data; };
+
+  function live() {
+    const sb = window.supabase.createClient(cfg.url, cfg.anonKey);
+    let lobby, roomCh, dbCh, uid;
+    const urls = new Map();
+    return {
+      demo: false,
+      async session() {
+        const { data } = await sb.auth.getSession();
+        uid = data.session?.user.id;
+        return uid || null;
+      },
+      async signUp(email, password, name) { ok(await sb.auth.signUp({ email, password, options: { data: { display_name: name } } })); },
+      async signIn(email, password) { ok(await sb.auth.signInWithPassword({ email, password })); },
+      async verify(email, token, type) { ok(await sb.auth.verifyOtp({ email, token, type })); },
+      async resend(email) { ok(await sb.auth.resend({ type: 'signup', email })); },
+      async requestReset(email) { ok(await sb.auth.resetPasswordForEmail(email)); },
+      async setPassword(password) { ok(await sb.auth.updateUser({ password })); },
+      async signOut() { await sb.auth.signOut(); },
+      async isActive() { return ok(await sb.rpc('is_active')); },
+      async isAdmin() { return ok(await sb.rpc('is_admin')); },
+      async profiles() { return ok(await sb.from('profiles').select('id,display_name,avatar_path').order('display_name').limit(1000)); },
+      async rooms() { return ok(await sb.from('rooms').select('*').order('position')); },
+      async recent() { return ok(await sb.from('messages').select('id,room_id,sender_id,body,image_path,created_at').order('created_at', { ascending: false }).limit(200)); },
+      async stats() { return ok(await sb.rpc('admin_stats')); },
+      // تطلب من السيرفر مسح ملفات الرسائل المحذوفة؛ فشلها لا يعطل التطبيق
+      cleanup() { sb.functions.invoke('cleanup').then(r => r.error && console.warn('cleanup', r.error)); },
+      async messages(room) {
+        return ok(await sb.from('messages').select('*, reactions(user_id,emoji)').eq('room_id', room)
+          .order('created_at', { ascending: false }).limit(250)).reverse();
+      },
+      async send(room_id, body, reply_to, image_path = null) { ok(await sb.from('messages').insert({ room_id, body, reply_to, image_path })); },
+      async sendImage(room, blob, body, reply) {
+        const path = `${room}/${uid}/${crypto.randomUUID()}.webp`;
+        ok(await sb.storage.from('chat-images').upload(path, blob, { contentType: 'image/webp' }));
+        try { await this.send(room, body, reply, path); }
+        catch (e) { await sb.storage.from('chat-images').remove([path]); throw e; }
+      },
+      // روابط موقعة مؤقتة: صور المحادثات ليست عامة
+      async imageUrl(path) {
+        const hit = urls.get(path);
+        if (hit && hit.until > Date.now()) return hit.url;
+        const url = ok(await sb.storage.from('chat-images').createSignedUrl(path, 3600)).signedUrl;
+        urls.set(path, { url, until: Date.now() + 3000000 });
+        return url;
+      },
+      avatarUrl: path => sb.storage.from('avatars').getPublicUrl(path).data.publicUrl,
+      async remove(m) {
+        if (m.image_path) await sb.storage.from('chat-images').remove([m.image_path]);
+        ok(await sb.from('messages').delete().eq('id', m.id));
+      },
+      async react(message_id, emoji, on) {
+        ok(on ? await sb.from('reactions').insert({ message_id, emoji })
+              : await sb.from('reactions').delete().match({ message_id, emoji, user_id: uid }));
+      },
+      async saveProfile(display_name, blob, old) {
+        const patch = { display_name };
+        if (blob) {
+          patch.avatar_path = `${uid}/${crypto.randomUUID()}.webp`;
+          ok(await sb.storage.from('avatars').upload(patch.avatar_path, blob, { contentType: 'image/webp' }));
+        }
+        ok(await sb.from('profiles').update(patch).eq('id', uid));
+        if (blob && old) await sb.storage.from('avatars').remove([old]);
+      },
+      async startDm(other) { return ok(await sb.rpc('start_dm', { other })); },
+      async pin(mid, state) { ok(await sb.rpc('admin_pin', { mid, state })); },
+      async bans() { return ok(await sb.from('bans').select('user_id')).map(b => b.user_id); },
+      async setBan(target, state) { ok(await sb.rpc('admin_set_ban', { target, state })); },
+      async deleteUser(target) { ok(await sb.rpc('admin_delete_user', { target })); },
+      async clearRoom(rid) { ok(await sb.rpc('admin_clear_room', { rid })); },
+      async listen(onChange, onOnline) {
+        await sb.realtime.setAuth();
+        dbCh = sb.channel('db-changes')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, onChange)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'reactions' }, onChange)
+          .subscribe();
+        lobby = sb.channel('nexus:lobby', { config: { private: true, presence: { key: uid } } });
+        lobby.on('presence', { event: 'sync' }, () => onOnline(Object.keys(lobby.presenceState())))
+          .subscribe(s => { if (s === 'SUBSCRIBED') lobby.track({}); });
+      },
+      joinRoom(id, onTyping) {
+        if (roomCh) sb.removeChannel(roomCh);
+        roomCh = sb.channel('room:' + id, { config: { private: true } })
+          .on('broadcast', { event: 'typing' }, p => onTyping(p.payload.uid)).subscribe();
+      },
+      typing() { roomCh?.send({ type: 'broadcast', event: 'typing', payload: { uid } }); }
+    };
+  }
+
+  function demo() {
+    const ago = n => new Date(Date.now() - n * 60000).toISOString();
+    const people = [['me', 'محمد إبراهيم'], ['s', 'سارة خالد'], ['o', 'عمر فاروق'], ['l', 'ليلى حسن']]
+      .map(([id, display_name]) => ({ id, display_name, avatar_path: null }));
+    const rooms = [{ id: 'c0', kind: 'channel', name: 'الغرفة العامة', description: 'مساحة النقاش المفتوحة لكل الأعضاء' }];
+    let n = 0, changed = () => {};
+    const msg = (room_id, sender_id, body, min, extra = {}) => ({ id: 'm' + ++n, room_id, sender_id, body, created_at: ago(min), reactions: [], reply_to: null, image_path: null, pinned: false, ...extra });
+    let list = [
+      msg('c0', 's', 'أهلًا بالجميع في NEXUS ✨ مرحبًا بكل عضو جديد.', 52, { pinned: true, reactions: [{ user_id: 'o', emoji: '🔥' }, { user_id: 'l', emoji: '❤️' }] }),
+      msg('c0', 'o', 'الشكل الجديد فخم جدًا 👏', 31),
+      msg('c0', 'me', 'شكرًا! لسه فيه إضافات كتير جاية 🚀', 24, { reply_to: 'm2' }),
+      msg('c0', 'l', 'متحمسة أجرب المحادثات الخاصة.', 6)
+    ];
+    const done = () => changed();
+    return {
+      demo: true,
+      async session() { return null; }, async signUp() {}, async signIn() {}, async verify() {}, async resend() {},
+      async requestReset() {}, async setPassword() {}, async signOut() {},
+      async isActive() { return true; }, async isAdmin() { return true; },
+      async profiles() { return people; }, async rooms() { return rooms; },
+      async recent() { return [...list].sort((a, b) => b.created_at.localeCompare(a.created_at)); },
+      async stats() { return { texts: list.filter(m => !m.image_path).length, images: list.filter(m => m.image_path).length, bytes: 3.2e6 }; },
+      cleanup() {},
+      async messages(r) { return list.filter(m => m.room_id === r); },
+      async send(r, body, reply_to, image_path = null) { list.push(msg(r, 'me', body, 0, { reply_to, image_path })); done(); },
+      async sendImage(r, blob, body, reply) { await this.send(r, body, reply, URL.createObjectURL(blob)); },
+      async imageUrl(p) { return p; }, avatarUrl: p => p,
+      async remove(m) { list = list.filter(x => x.id !== m.id); done(); },
+      async react(id, emoji, on) { const m = list.find(x => x.id === id); m.reactions = on ? [...m.reactions, { user_id: 'me', emoji }] : m.reactions.filter(r => !(r.user_id === 'me' && r.emoji === emoji)); done(); },
+      async saveProfile(name, blob) { people[0].display_name = name; if (blob) people[0].avatar_path = URL.createObjectURL(blob); },
+      async startDm(o) { let r = rooms.find(x => x.dm_b === o); if (!r) rooms.push(r = { id: 'dm-' + o, kind: 'dm', dm_a: 'me', dm_b: o }); return r.id; },
+      async pin(id, s) { const m = list.find(x => x.id === id); list.forEach(x => { if (x.room_id === m.room_id) x.pinned = false; }); m.pinned = s; done(); },
+      banned: new Set(),
+      async bans() { return [...this.banned]; },
+      async setBan(id, s) { s ? this.banned.add(id) : this.banned.delete(id); },
+      async deleteUser(id) { people.splice(people.findIndex(p => p.id === id), 1); list = list.filter(m => m.sender_id !== id); done(); },
+      async clearRoom(r) { list = list.filter(m => m.room_id !== r); done(); },
+      async listen(cb, online) { changed = cb; online(['me', 's', 'l']); },
+      joinRoom() {}, typing() {}
+    };
+  }
+
+  window.nexusBackend = cfg.url && cfg.anonKey ? live() : demo();
+})();
