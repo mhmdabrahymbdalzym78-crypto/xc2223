@@ -78,3 +78,6 @@ $('palette-input').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(
 $('palette-dlg').onclick = e => { if (e.target === $('palette-dlg')) $('palette-dlg').close(); };
 addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK') { e.preventDefault(); openPalette(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.room) { markSeen(S.room.id); renderSide(); } });
+
+// تسجيل ملف التشغيل ليصبح الموقع قابلًا للتثبيت كتطبيق
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
