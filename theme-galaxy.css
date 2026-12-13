@@ -1,0 +1,68 @@
+/* ===== NEXUS Galaxy : ثيم متحرك للوضع الليلي. كل القواعد تحت html.galaxy ===== */
+html.galaxy #galaxy{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;background:#03020a}
+html.galaxy #spot{position:fixed;left:0;top:0;width:560px;height:560px;margin:-280px 0 0 -280px;z-index:0;pointer-events:none;border-radius:50%;background:radial-gradient(circle,rgba(var(--rgb),.16),transparent 65%);will-change:transform}
+html.galaxy #stars,html.galaxy .aurora{display:none}
+html.galaxy .app,html.galaxy .auth{z-index:1}
+html.galaxy[data-theme=light] #galaxy,html.galaxy[data-theme=light] #spot,html.galaxy.fx-off #galaxy,html.galaxy.fx-off #spot{display:none}
+html.galaxy[data-theme=light].fx-off .aurora,html.galaxy[data-theme=light] .aurora,html.galaxy.fx-off .aurora{display:block}
+
+/* ألوان المجرة */
+html.galaxy[data-theme=dark]{--bg:#03020a;--panel:rgba(12,9,28,.58);--solid:#0e0b20;--line:rgba(167,139,250,.16);--field:rgba(167,139,250,.07);--mine:linear-gradient(110deg,#5b2fd0,#2a5bd7 55%,#0e9bb0);--mine-text:#fff}
+html.galaxy[data-theme=dark] body{background:#03020a}
+html.galaxy[data-theme=dark] ::-webkit-scrollbar-thumb{background:linear-gradient(#a78bfa,#22d3ee);border-radius:9px}
+html.galaxy[data-theme=dark] .bubble{background:rgba(16,12,36,.82);backdrop-filter:blur(8px)}
+html.galaxy[data-theme=dark] .mine .bubble{background:linear-gradient(110deg,#5b2fd0,#2a5bd7,#0e9bb0,#5b2fd0);border-color:rgba(255,255,255,.18)}
+
+html.galaxy:not(.fx-off)[data-theme=dark]{
+}
+/* حركة: تتوقف كلها بزرار المؤثرات أو لو الجهاز يفضّل تقليل الحركة */
+@keyframes gx-flow{to{background-position:-300% 0}}
+@keyframes gx-float{50%{transform:translateY(-6px)}}
+@keyframes gx-rot{to{transform:rotate(360deg)}}
+@keyframes gx-pulse{0%{box-shadow:0 0 0 0 rgba(var(--rgb),.55)}70%,100%{box-shadow:0 0 0 14px rgba(var(--rgb),0)}}
+@keyframes gx-ping{0%{box-shadow:0 0 0 0 rgba(61,220,151,.7)}80%,100%{box-shadow:0 0 0 8px rgba(61,220,151,0)}}
+@keyframes gx-pop{from{opacity:0;transform:translateY(14px) scale(.92)}60%{transform:translateY(-2px) scale(1.015)}}
+@keyframes gx-sweep{40%,100%{left:130%}}
+@keyframes gx-breath{50%{opacity:.55}}
+
+/* حدود مضيئة تدور حول اللوحات (شاشات كبيرة) */
+@media(min-width:901px){html.galaxy:not(.fx-off)[data-theme=dark] .side,html.galaxy:not(.fx-off)[data-theme=dark] .info{position:relative}}
+html.galaxy:not(.fx-off)[data-theme=dark] :is(.side,.chat,.info)::before{content:'';position:absolute;inset:0;border-radius:inherit;padding:1px;z-index:4;pointer-events:none;background:conic-gradient(from var(--spin),transparent 0 55%,rgba(167,139,250,.95),rgba(34,211,238,.95),transparent 92%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:spin 9s linear infinite}
+html.galaxy[data-theme=dark] :is(.side,.chat,.info){box-shadow:0 30px 90px -35px rgba(91,47,208,.55),inset 0 1px rgba(255,255,255,.07)}
+
+/* صفحة الدخول */
+html.galaxy:not(.fx-off) .hero em{background:linear-gradient(100deg,#a78bfa,#22d3ee,#fde68a,#a78bfa);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:gx-flow 7s linear infinite}
+html.galaxy:not(.fx-off) .stage::after{content:'';position:absolute;inset:-34px -20px;border:1px dashed rgba(167,139,250,.4);border-radius:50%;pointer-events:none;animation:gx-rot 50s linear infinite}
+html.galaxy:not(.fx-off) .g-float{box-shadow:0 18px 40px -18px rgba(91,47,208,.8),inset 0 1px rgba(255,255,255,.1)}
+html.galaxy:not(.fx-off) .mark{animation:gx-float 4.5s ease-in-out infinite}
+html.galaxy:not(.fx-off) .rail .mark{animation:gx-float 4.5s ease-in-out infinite,gx-pulse 3s infinite}
+html.galaxy:not(.fx-off) .btn.gold{background-size:200% 100%}
+
+/* القائمة الجانبية */
+html.galaxy:not(.fx-off) .item{transition:transform .25s,background .25s,border-color .25s}
+html.galaxy:not(.fx-off) .item:hover{transform:translateX(-4px);background:linear-gradient(270deg,rgba(167,139,250,.18),transparent)}
+html.galaxy:not(.fx-off) .scroll .item.featured{position:relative;overflow:hidden;background:radial-gradient(circle at 100% 0,rgba(167,139,250,.35),transparent 60%),radial-gradient(circle at 0 100%,rgba(34,211,238,.2),transparent 55%),var(--field);border-color:rgba(167,139,250,.45)}
+html.galaxy:not(.fx-off) .featured::after{content:'';position:absolute;top:0;bottom:0;width:70px;left:-100px;transform:skewX(-20deg);background:linear-gradient(90deg,transparent,rgba(255,255,255,.2),transparent);animation:gx-sweep 6s infinite;pointer-events:none}
+html.galaxy:not(.fx-off) .featured .av{animation:gx-float 5s ease-in-out infinite}
+html.galaxy:not(.fx-off) .av.online::after{animation:gx-ping 2s infinite}
+html.galaxy:not(.fx-off) .side-meta em{animation:gx-pulse 2.4s infinite}
+html.galaxy:not(.fx-off) .word{background-image:linear-gradient(100deg,#a78bfa 20%,#fff 45%,#22d3ee 70%);background-size:250% 100%}
+
+/* المحادثة */
+html.galaxy:not(.fx-off) .m{animation:gx-pop .5s cubic-bezier(.2,1.3,.4,1)}
+html.galaxy:not(.fx-off) .mine .bubble{background-size:300% 100%;animation:gx-flow 9s linear infinite;box-shadow:0 14px 34px -16px rgba(91,47,208,.9),inset 0 1px rgba(255,255,255,.2)}
+html.galaxy:not(.fx-off) .m.jumbo .body{display:inline-block;animation:gx-float 2.6s ease-in-out infinite}
+html.galaxy[data-theme=dark] .messages{background-image:radial-gradient(ellipse at 50% 0,rgba(91,47,208,.16),transparent 60%),radial-gradient(rgba(167,139,250,.14) 1px,transparent 1.2px)}
+html.galaxy[data-theme=dark] .top{background:linear-gradient(270deg,rgba(91,47,208,.2),rgba(14,155,176,.07) 70%,transparent)}
+html.galaxy[data-theme=dark] .top::after{background:linear-gradient(270deg,transparent,rgba(167,139,250,.8),rgba(34,211,238,.8),transparent)}
+html.galaxy[data-theme=dark] .day{border-color:rgba(167,139,250,.35);box-shadow:0 0 18px -6px rgba(167,139,250,.6)}
+html.galaxy:not(.fx-off) .send{animation:gx-pulse 2.8s infinite}
+html.galaxy[data-theme=dark] .composer{background:rgba(14,10,32,.8);backdrop-filter:blur(14px)}
+html.galaxy[data-theme=dark] .composer:focus-within{border-color:rgba(167,139,250,.7);box-shadow:0 0 0 4px rgba(167,139,250,.12),0 0 40px -10px rgba(34,211,238,.5)}
+html.galaxy:not(.fx-off) .typing{animation:gx-breath 1.4s infinite}
+html.galaxy:not(.fx-off) .pinned svg{animation:gx-float 2.4s ease-in-out infinite}
+html.galaxy:not(.fx-off) .down{animation:gx-pulse 2s infinite}
+html.galaxy[data-theme=dark] dialog{background:rgba(14,10,32,.96);border-color:rgba(167,139,250,.4);box-shadow:0 40px 120px -20px rgba(91,47,208,.7)}
+html.galaxy .fxbtn.on{color:var(--gold);background:rgba(var(--rgb),.14)}
+
+@media(prefers-reduced-motion:reduce){html.galaxy *,html.galaxy *::before,html.galaxy *::after{animation:none!important}}
