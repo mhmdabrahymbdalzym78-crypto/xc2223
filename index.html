@@ -100,6 +100,7 @@
       <button class="icon" id="info-btn" data-icon="info" title="معلومات المحادثة"></button>
     </header>
     <button id="pinned" class="pinned" hidden></button>
+    <div id="owner-announcement-bar" class="owner-announcement" hidden></div>
     <div id="messages" class="messages" aria-live="polite"></div>
     <button type="button" id="down" class="down" data-icon="down" title="لأحدث الرسائل" hidden></button>
     <div id="typing" class="typing"></div>
@@ -139,7 +140,15 @@
   <h3>لوحة تحكم المالك</h3>
   <div class="stats" id="stats"></div>
   <div id="meters"></div>
+  <label>إعلان مؤقت للغرفة العامة
+    <input id="owner-announcement" maxlength="500" placeholder="اكتب الإعلان الحالي أو اتركه فارغًا للإزالة">
+  </label>
+  <div class="row"><button class="btn gold" id="owner-announce">نشر الإعلان</button></div>
   <div id="admin-users"></div>
+  <h4>مراجعة البلاغات (قد تشمل سياقًا محدودًا من الخاص)</h4>
+  <div id="reports-list"></div>
+  <h4>سجل إجراءات المالك</h4>
+  <div id="moderation-log"></div>
   <div class="row"><button class="btn danger" id="clear-room">تنظيف الغرفة العامة</button><button class="btn" data-close>إغلاق</button></div>
 </dialog>
 

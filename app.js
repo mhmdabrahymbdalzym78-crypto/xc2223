@@ -115,7 +115,7 @@ $('auth-form').onsubmit = async e => {
 };
 
 /* ===== التطبيق ===== */
-const S = { me: null, admin: false, people: new Map(), rooms: [], room: null, msgs: [], online: new Set(), reply: null, query: '', open: null, sound: true, recent: [], filter: 'all', seen: {} };
+const S = { me: null, admin: false, people: new Map(), rooms: [], room: null, msgs: [], online: new Set(), reply: null, query: '', open: null, sound: true, recent: [], filter: 'all', seen: {}, announcement: null };
 const seenKey = () => 'nexus_seen_' + S.me;
 function markSeen(id) {
   S.seen[id] = Date.now();
@@ -128,6 +128,7 @@ async function enter() {
   if (!S.me) return;
   if (!await api.isActive()) { await api.signOut(); say('هذا الحساب غير متاح'); return; }
   S.admin = await api.isAdmin();
+  S.announcement = await api.announcement();
   await loadDirectory();
   try { S.seen = JSON.parse(localStorage.getItem(seenKey())) || {}; } catch { S.seen = {}; }
   S.recent = await api.recent(); api.cleanup();
@@ -137,6 +138,8 @@ async function enter() {
   // يكتشف الحظر والأعضاء الجدد دوريًا (المنع الفعلي يحدث في السيرفر فورًا)
   setInterval(guard(async () => {
     if (!await api.isActive()) { await api.signOut(); location.reload(); return; }
+    const announcement = await api.announcement();
+    if (announcement !== S.announcement) { S.announcement = announcement; renderAnnouncement(); }
     await loadDirectory(); renderSide();
   }), 30000);
   setInterval(() => api.cleanup(), 300000);
@@ -167,9 +170,15 @@ async function loadMessages() {
   S.msgs = data; renderMessages(); renderInfo();
   if (stick) box.scrollTop = box.scrollHeight;
 }
+function renderAnnouncement() {
+  const bar = $('owner-announcement-bar');
+  bar.hidden = !S.announcement || S.room?.kind !== 'channel';
+  bar.textContent = S.announcement ? `📢 ${S.announcement}` : '';
+}
 async function openRoom(id) {
   stopRec(false); stopVoice();
   S.room = S.rooms.find(r => r.id === id);
+  renderAnnouncement();
   S.msgs = []; S.reply = null; S.open = null; S.query = ''; $('search').value = ''; $('typing').textContent = '';
   closeSide(); markSeen(id); renderSide(); renderHeader(); renderReply(); renderMessages();
   api.joinRoom(id, who => {
@@ -339,8 +348,31 @@ function bubble(m) {
       ...EMOJIS.map(e => el('button', { textContent: e, onclick: toggle(e) })),
       act('رد', () => { S.reply = m; S.open = null; renderReply(); renderMessages(); $('text').focus(); }),
       m.body && act('نسخ', async () => { await navigator.clipboard.writeText(m.body); toast('تم النسخ'); }),
+      !mine && act('🚩 إبلاغ', async () => {
+        const notice = S.room.kind === 'dm'
+          ? 'سيتمكن المالك من مراجعة هذه الرسالة وسياق قريب منها في المحادثة الخاصة.'
+          : 'سيتمكن المالك من مراجعة هذه الرسالة وسياق قريب منها.';
+        const reason = prompt(`${notice}\n\nاكتب سبب البلاغ:`);
+        if (reason?.trim()) { await api.reportMessage(m.id, reason.trim()); toast('تم إرسال البلاغ للمالك'); S.open = null; renderMessages(); }
+      }),
       adminHere && act(m.pinned ? 'إلغاء التثبيت' : 'تثبيت', async () => { await api.pin(m.id, !m.pinned); await loadMessages(); }),
-      (mine || adminHere) && act('حذف الرسالة', async () => { if (confirm('حذف الرسالة نهائيًا؟')) { await api.remove(m); api.cleanup(); await refreshAll(); } }),
+      (mine || adminHere) && act('حذف الرسالة', async () => {
+        if (!confirm('حذف الرسالة نهائيًا؟')) return;
+        if (adminHere && !mine) await api.deleteMessage(m.id);
+        else await api.remove(m);
+        api.cleanup(); await refreshAll();
+      }),
+      adminHere && !mine && act('⚠ تحذير المرسل', async () => {
+        const reason = prompt('سبب التحذير الذي سيُسجل للمالك:');
+        if (reason?.trim()) { await api.warn(m.sender_id, reason.trim()); toast('تم تسجيل التحذير'); S.open = null; renderMessages(); }
+      }),
+      adminHere && !mine && act('🔇 كتم مؤقت', async () => {
+        const minutes = Number(prompt('مدة الكتم بالدقائق (مثال: 60):', '60'));
+        if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 43200) return toast('مدة غير صالحة');
+        const reason = prompt('سبب الكتم:', '') || '';
+        await api.mute(m.sender_id, Math.round(minutes), reason.trim()); toast('تم كتم العضو مؤقتًا');
+        S.open = null; renderMessages();
+      }),
       adminHere && !mine && act('⛔ حظر المرسل', async () => {
         if (confirm(`حظر "${p?.display_name}"؟`)) { await api.setBan(m.sender_id, true); toast('تم الحظر، وفك الحظر من لوحة المالك'); S.open = null; renderMessages(); }
       }),
@@ -453,8 +485,10 @@ $('profile-save').onclick = guard(async () => {
 });
 
 async function renderAdmin() {
-  const [bans, use] = await Promise.all([api.bans(), api.stats()]);
+  const [bans, use, state] = await Promise.all([api.bans(), api.stats(), api.moderationState()]);
   const banned = new Set(bans);
+  const muted = new Map((state.mutes || []).map(m => [m.user_id, m]));
+  $('owner-announcement').value = state.announcement || '';
   const meter = (label, value, max, text) => el('label', {}, `${label}: ${text}`, el('progress', { max, value: Math.min(value, max) }));
   $('meters').replaceChildren(
     meter('الرسائل النصية', use.texts, 100, `${use.texts} من 100`),
@@ -465,10 +499,63 @@ async function renderAdmin() {
   $('stats').replaceChildren(stat(S.people.size, 'الأعضاء'), stat(S.online.size, 'متصل الآن'), stat(banned.size, 'محظور'));
   $('admin-users').replaceChildren(...[...S.people.values()].filter(p => p.id !== S.me).map(p => el('div', { className: 'user' },
     avatar(p), el('b', { textContent: p.display_name }),
-    el('button', { className: 'btn', textContent: banned.has(p.id) ? 'فك الحظر' : 'حظر', onclick: guard(async () => { await api.setBan(p.id, !banned.has(p.id)); await renderAdmin(); }) }),
-    el('button', { className: 'btn danger', textContent: 'حذف', onclick: guard(async () => { await removeAccount(p); await renderAdmin(); }) }))));
+    el('button', { className: 'btn', textContent: banned.has(p.id) ? 'فك الحظر' : 'حظر نهائي', onclick: guard(async () => { await api.setBan(p.id, !banned.has(p.id)); await renderAdmin(); }) }),
+    el('button', { className: 'btn', textContent: muted.has(p.id) ? 'فك الكتم' : 'كتم مؤقت', onclick: guard(async () => {
+      if (muted.has(p.id)) { await api.unmute(p.id); }
+      else {
+        const minutes = Number(prompt('مدة الكتم بالدقائق:', '60'));
+        if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 43200) return toast('مدة غير صالحة');
+        const reason = prompt('سبب الكتم:', '') || '';
+        await api.mute(p.id, Math.round(minutes), reason.trim());
+      }
+      await renderAdmin();
+    }) }),
+    el('button', { className: 'btn', textContent: 'تحذير', onclick: guard(async () => {
+      const reason = prompt('سبب التحذير:');
+      if (reason?.trim()) { await api.warn(p.id, reason.trim()); await renderAdmin(); toast('تم تسجيل التحذير'); }
+    }) }),
+    el('button', { className: 'btn danger', textContent: 'حذف الحساب', onclick: guard(async () => { await removeAccount(p); await renderAdmin(); }) }))));
+  const log = (state.actions || []).slice(0, 30).map(a => {
+    const p = a.target_id ? S.people.get(a.target_id)?.display_name : null;
+    return el('div', { className: 'audit-line' },
+      el('b', { textContent: ({
+        mute:'كتم مؤقت', unmute:'فك الكتم', warn:'تحذير', delete_message:'حذف رسالة',
+        delete_reported_message:'حذف رسالة مبلّغ عنها', pin_message:'تثبيت رسالة',
+        clear_room:'تنظيف الغرفة', delete_user:'حذف حساب', resolve_report:'مراجعة بلاغ',
+        announce:'إعلان', ban:'حظر', unban:'فك حظر'
+      }[a.action] || a.action) }),
+      document.createTextNode(p ? ` — ${p} — ` : ' — '),
+      document.createTextNode(a.details || ''),
+      el('small', { textContent: ` — ${new Date(a.created_at).toLocaleString('ar-EG')}` }));
+  });
+  $('moderation-log').replaceChildren(...(log.length ? log : [el('p', { className: 'muted', textContent: 'لا توجد إجراءات مسجلة بعد.' })]));
+  const reports = (state.reports || []).map(r => el('article', { className: 'report-card' },
+    el('div', { className: 'report-title' },
+      el('b', { textContent: r.room_kind === 'dm' ? 'بلاغ من محادثة خاصة' : 'بلاغ من الغرفة العامة' }),
+      el('small', { textContent: `المبلّغ: ${r.reporter || 'حساب محذوف'} — العضو: ${r.target || 'حساب محذوف'}` })),
+    el('p', { textContent: `سبب البلاغ: ${r.reason}` }),
+    el('p', { className: 'report-message', textContent: `الرسالة المُبلّغ عنها: ${r.message_body || (r.has_audio ? 'رسالة صوتية' : r.has_image ? 'صورة' : 'رسالة بلا نص')}` }),
+    el('div', { className: 'report-context' }, ...(r.context || []).map(c =>
+      el('p', { textContent: `${c.sender || 'عضو'}: ${c.body || (c.has_audio ? 'رسالة صوتية' : c.has_image ? 'صورة' : '')}` }))),
+    el('div', { className: 'row' },
+    el('button', { className: 'btn danger', textContent: 'حذف الرسالة المبلّغ عنها', onclick: guard(async () => {
+      const scope = r.room_kind === 'dm' ? 'سيُحذف هذا المحتوى من المحادثة الخاصة.' : 'سيُحذف هذا المحتوى من الغرفة العامة.';
+      if (!confirm(`${scope}\nهل تريد المتابعة؟`)) return;
+      await api.deleteReportedMessage(r.id); await renderAdmin(); await refreshAll();
+    }) }),
+      el('button', { className: 'btn gold', textContent: 'تمت المراجعة', onclick: guard(async () => { await api.resolveReport(r.id, 'reviewed'); await renderAdmin(); }) }),
+      el('button', { className: 'btn', textContent: 'رفض البلاغ', onclick: guard(async () => { await api.resolveReport(r.id, 'dismissed'); await renderAdmin(); }) }))));
+  $('reports-list').replaceChildren(...(reports.length ? reports : [el('p', { className: 'muted', textContent: 'لا توجد بلاغات جديدة.' })]));
 }
 $('admin-btn').onclick = guard(async () => { await renderAdmin(); $('admin-dlg').showModal(); });
+$('owner-announce').onclick = guard(async () => {
+  const text = $('owner-announcement').value.trim();
+  await api.announce(text);
+  S.announcement = text || null;
+  renderAnnouncement();
+  await renderAdmin();
+  toast(text ? 'تم نشر الإعلان' : 'تم إزالة الإعلان');
+});
 $('clear-room').onclick = guard(async () => {
   if (S.room.kind !== 'channel') return toast('التنظيف للغرفة العامة فقط');
   if (!confirm(`مسح كل رسائل "${S.room.name}"؟`)) return;

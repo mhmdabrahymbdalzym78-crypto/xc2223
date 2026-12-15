@@ -85,6 +85,19 @@
       async setBan(target, state) { ok(await sb.rpc('admin_set_ban', { target, state })); },
       async deleteUser(target) { ok(await sb.rpc('admin_delete_user', { target })); },
       async clearRoom(rid) { ok(await sb.rpc('admin_clear_room', { rid })); },
+      async mute(target, minutes, reason = '') { ok(await sb.rpc('admin_mute', { target, minutes, reason })); },
+      async unmute(target) { ok(await sb.rpc('admin_unmute', { target })); },
+      async warn(target, reason) { ok(await sb.rpc('admin_warn', { target, reason })); },
+      async deleteMessage(mid) { ok(await sb.rpc('admin_delete_message', { mid })); },
+      async announce(text) { ok(await sb.rpc('admin_announce', { text })); },
+      async reportMessage(mid, reason) { ok(await sb.rpc('create_message_report', { mid, reason })); },
+      async resolveReport(report, resolution) { ok(await sb.rpc('admin_resolve_report', { report, resolution })); },
+      async deleteReportedMessage(report) { ok(await sb.rpc('admin_delete_reported_message', { report })); },
+      async moderationState() { return ok(await sb.rpc('admin_moderation_state')); },
+      async announcement() {
+        const rows = await ok(await sb.from('announcements').select('text').limit(1));
+        return rows[0]?.text || null;
+      },
       async listen(onChange, onOnline) {
         await sb.realtime.setAuth();
         dbCh = sb.channel('db-changes')
@@ -140,6 +153,40 @@
       banned: new Set(),
       async bans() { return [...this.banned]; },
       async setBan(id, s) { s ? this.banned.add(id) : this.banned.delete(id); },
+      muted: new Map(),
+      async mute(id, minutes, reason) { this.muted.set(id, { muted_until: new Date(Date.now() + minutes * 60000).toISOString(), reason }); },
+      async unmute(id) { this.muted.delete(id); },
+      warnings: [],
+      async warn(id, reason) { this.warnings.push({ id: crypto.randomUUID(), user_id: id, reason, created_at: new Date().toISOString() }); },
+      async deleteMessage(id) { list = list.filter(m => m.id !== id); done(); },
+      announcementText: null,
+      async announce(text) { this.announcementText = text; },
+      reports: [],
+      async reportMessage(mid, reason) {
+        const m = list.find(x => x.id === mid);
+        if (!m || m.sender_id === 'me') throw new Error('لا يمكن الإبلاغ عن هذه الرسالة');
+        if (this.reports.some(r => r.message_id === mid)) return;
+        this.reports.unshift({
+          id: crypto.randomUUID(), message_id: mid, room_id: m.room_id, status: 'open',
+          reason, reporter: 'محمد إبراهيم', target: people.find(p => p.id === m.sender_id)?.display_name,
+          message_body: m.body, has_image: !!m.image_path, has_audio: !!m.audio_path,
+          message_created_at: m.created_at,
+          context: list.filter(x => x.room_id === m.room_id).slice(-11)
+            .map(x => ({ sender: people.find(p => p.id === x.sender_id)?.display_name, body: x.body, has_image: !!x.image_path, has_audio: !!x.audio_path, created_at: x.created_at }))
+        });
+      },
+      async resolveReport(id, status) {
+        const r = this.reports.find(x => x.id === id);
+        if (r) r.status = status;
+      },
+      async deleteReportedMessage(id) {
+        const r = this.reports.find(x => x.id === id);
+        if (r) r.status = 'reviewed';
+        list = list.filter(m => m.id !== r?.message_id);
+        done();
+      },
+      async announcement() { return this.announcementText; },
+      async moderationState() { return { mutes: [...this.muted].map(([user_id, value]) => ({ user_id, ...value })), warnings: this.warnings, actions: [], announcement: this.announcementText, reports: this.reports.filter(r => r.status === 'open') }; },
       async deleteUser(id) { people.splice(people.findIndex(p => p.id === id), 1); list = list.filter(m => m.sender_id !== id); done(); },
       async clearRoom(r) { list = list.filter(m => m.room_id !== r); done(); },
       async listen(cb, online) { changed = cb; online(['me', 's', 'l']); },
