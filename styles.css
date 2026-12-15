@@ -93,6 +93,8 @@ label input{color:var(--text);font-weight:500;font-size:14px}
 .flash .bubble{outline:2px solid var(--gold)}
 .typing{height:20px;padding:0 24px;font-size:12px;color:var(--gold)}
 .owner-announcement{margin:8px 24px 0;padding:10px 14px;border:1px solid var(--gold);border-radius:12px;background:rgba(216,180,106,.10);color:var(--text);font-size:13px}
+.owner-warning{margin:8px 24px 0;padding:10px 14px;border:1px solid #dc6b6b;border-radius:12px;background:rgba(220,80,80,.12);color:var(--text);font-size:13px;font-weight:700;cursor:pointer}
+.report-button{border:1px solid rgba(220,80,80,.55)!important;color:#d96b6b!important;border-radius:10px;padding:2px 7px!important}
 .audit-line{padding:7px 0;border-bottom:1px solid var(--line);font-size:12px}.audit-line small{display:block;color:var(--muted);margin-top:2px}
 .report-card{padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--field);font-size:13px}.report-title{display:flex;justify-content:space-between;gap:8px}.report-title small,.report-context{color:var(--muted)}.report-message{padding:8px;border-inline-start:3px solid var(--gold);background:rgba(127,127,127,.08);white-space:pre-wrap}.report-context{max-height:180px;overflow:auto;padding:0 8px;border-inline-start:2px solid var(--line)}.report-context p{margin:5px 0;white-space:pre-wrap}
 .reply{display:flex;align-items:center;gap:10px;margin:0 16px;padding:4px 14px;border-radius:13px;background:var(--field);border-inline-start:3px solid var(--gold)}

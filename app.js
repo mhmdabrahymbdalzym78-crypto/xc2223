@@ -122,6 +122,17 @@ function markSeen(id) {
   try { localStorage.setItem(seenKey(), JSON.stringify(S.seen)); } catch {}
 }
 const unread = id => S.recent.filter(m => m.room_id === id && m.sender_id !== S.me && Date.parse(m.created_at) > (S.seen[id] || 0)).length;
+async function refreshWarnings() {
+  const warnings = await api.myWarnings();
+  if (!warnings.length) { $('owner-warning-bar').hidden = true; return; }
+  const warning = warnings[0];
+  $('owner-warning-bar').hidden = false;
+  $('owner-warning-bar').textContent = `⚠ تحذير من المالك: ${warning.reason}`;
+  $('owner-warning-bar').onclick = guard(async () => {
+    await api.acknowledgeWarning(warning.id);
+    await refreshWarnings();
+  });
+}
 
 async function enter() {
   S.me = await api.session() || (api.demo ? 'me' : null);
@@ -135,9 +146,18 @@ async function enter() {
   $('auth').hidden = true; $('app').hidden = false; $('admin-btn').hidden = !S.admin;
   await openRoom(S.rooms[0].id);
   await api.listen(scheduleRefresh, ids => { S.online = new Set(ids); renderSide(); renderHeader(); renderInfo(); });
+  await api.heartbeat();
+  S.online = new Set(await api.onlineUsers());
+  renderSide(); renderHeader(); renderInfo();
+  await refreshWarnings();
+  window.addEventListener('beforeunload', () => { api.leavePresence(); });
   // يكتشف الحظر والأعضاء الجدد دوريًا (المنع الفعلي يحدث في السيرفر فورًا)
   setInterval(guard(async () => {
     if (!await api.isActive()) { await api.signOut(); location.reload(); return; }
+    await api.heartbeat();
+    S.online = new Set(await api.onlineUsers());
+    await refreshWarnings();
+    renderSide(); renderHeader(); renderInfo();
     const announcement = await api.announcement();
     if (announcement !== S.announcement) { S.announcement = announcement; renderAnnouncement(); }
     await loadDirectory(); renderSide();
@@ -339,6 +359,19 @@ function bubble(m) {
     const count = m.reactions.filter(r => r.emoji === e).length;
     if (count) meta.append(el('button', { className: 'chip' + (reacted(e) ? ' on' : ''), textContent: `${e} ${count}`, onclick: toggle(e) }));
   }
+  if (!mine) meta.append(el('button', { className: 'report-button', textContent: '🚩 بلاغ', title: 'إبلاغ المالك عن هذه الرسالة',
+    onclick: guard(async () => {
+      const notice = S.room.kind === 'dm'
+        ? 'سيُحفظ البلاغ ويُراجع المالك الرسالة وسياقًا محدودًا فقط.'
+        : 'سيُحفظ البلاغ ليراجعه المالك.';
+      const reason = prompt(`${notice}\n\nاكتب سبب البلاغ:`);
+      if (reason?.trim()) {
+        await api.reportMessage(m.id, reason.trim());
+        toast('تم إرسال البلاغ للمالك');
+        S.open = null;
+        renderMessages();
+      }
+    }) }));
   meta.append(el('button', { textContent: '⋯', title: 'خيارات', onclick: () => { S.open = S.open === m.id ? null : m.id; renderMessages(); } }));
   box.append(meta);
   if (S.open === m.id) {

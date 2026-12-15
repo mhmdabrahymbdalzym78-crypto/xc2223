@@ -25,7 +25,8 @@ create table public.warnings (
   user_id uuid not null references auth.users(id) on delete cascade,
   warned_by uuid not null references auth.users(id) on delete cascade,
   reason text not null check (char_length(btrim(reason)) between 2 and 500),
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  read_at timestamptz
 );
 create table public.moderation_actions (
   id bigint generated always as identity primary key,
@@ -34,6 +35,10 @@ create table public.moderation_actions (
   action text not null check (char_length(action) between 2 and 40),
   details text not null default '' check (char_length(details) <= 1000),
   created_at timestamptz not null default now()
+);
+create table public.presence_sessions (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  last_seen timestamptz not null default now()
 );
 create table public.announcements (
   id uuid primary key default gen_random_uuid(),
@@ -62,10 +67,14 @@ create table public.messages (
   sender_id uuid not null default auth.uid() references public.profiles(id) on delete cascade,
   body text not null default '' check (char_length(body) <= 2000),
   image_path text,
+  audio_path text,
+  audio_ms int,
   reply_to uuid references public.messages(id) on delete set null,
   pinned boolean not null default false,
   created_at timestamptz not null default now(),
-  check (char_length(btrim(body)) > 0 or image_path is not null)
+  check (char_length(btrim(body)) > 0 or image_path is not null or audio_path is not null),
+  check ((audio_path is null and audio_ms is null)
+      or (audio_path is not null and image_path is null and audio_ms between 500 and 125000))
 );
 create index on public.messages (room_id, created_at desc);
 create index on public.messages (sender_id, created_at desc);
@@ -105,6 +114,47 @@ create function public.is_admin() returns boolean
 language sql stable security definer set search_path = '' as $$
   select public.is_active() and exists (select 1 from public.app_admins a where a.user_id = auth.uid());
 $$;
+
+create function public.heartbeat() returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_active() then raise exception 'not_allowed'; end if;
+  insert into public.presence_sessions (user_id, last_seen)
+  values (auth.uid(), now())
+  on conflict (user_id) do update set last_seen = now();
+  delete from public.presence_sessions where last_seen < now() - interval '3 minutes';
+end $$;
+
+create function public.leave_presence() returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is not null then
+    delete from public.presence_sessions where user_id = auth.uid();
+  end if;
+end $$;
+
+create function public.online_users() returns uuid[]
+language sql stable security definer set search_path = '' as $$
+  select coalesce(array_agg(user_id order by last_seen desc), array[]::uuid[])
+  from public.presence_sessions
+  where last_seen > now() - interval '90 seconds';
+$$;
+
+create function public.my_warnings() returns json
+language sql stable security definer set search_path = '' as $$
+  select coalesce(json_agg(json_build_object(
+    'id', id, 'reason', reason, 'created_at', created_at)
+    order by created_at desc), '[]'::json)
+  from public.warnings
+  where user_id = auth.uid() and read_at is null;
+$$;
+
+create function public.acknowledge_warning(warning_id uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.warnings set read_at = now()
+  where id = warning_id and user_id = auth.uid();
+end $$;
 
 create function public.can_access_room(rid uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
@@ -166,6 +216,10 @@ begin
      ('^' || new.room_id || '/' || new.sender_id || '/[0-9a-f-]{36}\.webp$') then
     raise exception 'bad_image';
   end if;
+  if new.audio_path is not null and new.audio_path !~
+     ('^' || new.room_id || '/' || new.sender_id || '/[0-9a-f-]{36}\.(webm|ogg|m4a)$') then
+    raise exception 'bad_audio';
+  end if;
   return new;
 end $$;
 create trigger trg_check_message before insert on public.messages
@@ -177,10 +231,13 @@ language plpgsql security definer set search_path = '' as $$
 begin
   perform pg_advisory_xact_lock(727274);
   delete from public.messages where id in (
-    select id from public.messages where not pinned and image_path is null
+    select id from public.messages where not pinned and image_path is null and audio_path is null
     order by created_at desc, id offset 100);
   delete from public.messages where id in (
     select id from public.messages where not pinned and image_path is not null
+    order by created_at desc, id offset 40);
+  delete from public.messages where id in (
+    select id from public.messages where not pinned and audio_path is not null
     order by created_at desc, id offset 40);
   return null;
 end $$;
@@ -458,8 +515,9 @@ language plpgsql stable security definer set search_path = '' as $$
 begin
   if not public.is_admin() then raise exception 'not_allowed'; end if;
   return json_build_object(
-    'texts', (select count(*) from public.messages where image_path is null),
+    'texts', (select count(*) from public.messages where image_path is null and audio_path is null),
     'images', (select count(*) from public.messages where image_path is not null),
+    'voices', (select count(*) from public.messages where audio_path is not null),
     'bytes', (select coalesce(sum((metadata ->> 'size')::bigint), 0) from storage.objects));
 end $$;
 
@@ -469,6 +527,7 @@ language sql stable security definer set search_path = '' as $$
   select o.bucket_id, o.name from storage.objects o
   where o.created_at < now() - interval '2 minutes' and (
     (o.bucket_id = 'chat-images' and not exists (select 1 from public.messages m where m.image_path = o.name))
+    or (o.bucket_id = 'chat-audio' and not exists (select 1 from public.messages m where m.audio_path = o.name))
     or (o.bucket_id = 'avatars' and not exists (select 1 from public.profiles p where p.avatar_path = o.name)))
   limit 500;
 $$;
@@ -483,13 +542,13 @@ $$;
 
 -- ===== الصلاحيات: نسحب كل شيء ثم نمنح الأعمدة المطلوبة فقط =====
 revoke all on public.profiles, public.app_admins, public.bans, public.mutes, public.warnings,
-  public.moderation_actions, public.announcements, public.message_reports, public.blocked_emails,
+  public.moderation_actions, public.presence_sessions, public.announcements, public.message_reports, public.blocked_emails,
   public.rooms, public.messages, public.reactions from anon, authenticated;
 
 grant select on public.profiles, public.rooms, public.messages, public.reactions, public.bans,
   public.announcements to authenticated;
 grant update (display_name, avatar_path) on public.profiles to authenticated;
-grant insert (room_id, body, image_path, reply_to) on public.messages to authenticated;
+grant insert (room_id, body, image_path, audio_path, audio_ms, reply_to) on public.messages to authenticated;
 grant delete on public.messages to authenticated;
 grant insert (message_id, emoji) on public.reactions to authenticated;
 grant delete on public.reactions to authenticated;
@@ -500,6 +559,7 @@ alter table public.bans enable row level security;
 alter table public.mutes enable row level security;
 alter table public.warnings enable row level security;
 alter table public.moderation_actions enable row level security;
+alter table public.presence_sessions enable row level security;
 alter table public.announcements enable row level security;
 alter table public.message_reports enable row level security;
 alter table public.blocked_emails enable row level security;
@@ -537,6 +597,7 @@ grant execute on function public.is_active(), public.is_admin(), public.can_acce
   public.admin_delete_message(uuid), public.admin_announce(text), public.admin_moderation_state(),
   public.create_message_report(uuid, text), public.admin_reports(), public.admin_resolve_report(uuid, text),
   public.admin_delete_reported_message(uuid),
+  public.heartbeat(), public.leave_presence(), public.online_users(), public.my_warnings(), public.acknowledge_warning(uuid),
   public.admin_stats(), public.upload_allowed(text)
   to authenticated;
 grant execute on function public.orphan_files() to service_role;
@@ -548,7 +609,8 @@ insert into public.rooms (kind, name, description, position) values
 -- ===== التخزين =====
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values
  ('avatars','avatars', true, 153600, array['image/webp']),
- ('chat-images','chat-images', false, 409600, array['image/webp']);
+ ('chat-images','chat-images', false, 409600, array['image/webp']),
+ ('chat-audio','chat-audio', false, 600000, array['audio/webm','audio/ogg','audio/mp4']);
 
 create policy s_avatar_insert on storage.objects for insert to authenticated
   with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text and public.upload_allowed('avatars'));
@@ -565,6 +627,16 @@ create policy s_chat_insert on storage.objects for insert to authenticated
     and public.can_access_topic('room:' || (storage.foldername(name))[1]));
 create policy s_chat_delete on storage.objects for delete to authenticated
   using (bucket_id = 'chat-images' and ((storage.foldername(name))[2] = auth.uid()::text or public.is_admin())
+    and public.can_access_topic('room:' || (storage.foldername(name))[1]));
+
+create policy s_audio_read on storage.objects for select to authenticated
+  using (bucket_id = 'chat-audio' and public.can_access_topic('room:' || (storage.foldername(name))[1]));
+create policy s_audio_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'chat-audio' and (storage.foldername(name))[2] = auth.uid()::text
+    and public.upload_allowed('chat-audio')
+    and public.can_access_topic('room:' || (storage.foldername(name))[1]));
+create policy s_audio_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'chat-audio' and ((storage.foldername(name))[2] = auth.uid()::text or public.is_admin())
     and public.can_access_topic('room:' || (storage.foldername(name))[1]));
 
 -- ===== التحديث الفوري + تأمين قنوات الحضور والكتابة =====

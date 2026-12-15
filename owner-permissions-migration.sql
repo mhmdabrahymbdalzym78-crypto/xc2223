@@ -16,6 +16,12 @@ create table if not exists public.warnings (
   reason text not null check (char_length(btrim(reason)) between 2 and 500),
   created_at timestamptz not null default now()
 );
+alter table public.warnings add column if not exists read_at timestamptz;
+
+create table if not exists public.presence_sessions (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  last_seen timestamptz not null default now()
+);
 
 create table if not exists public.moderation_actions (
   id bigint generated always as identity primary key,
@@ -55,8 +61,9 @@ alter table public.warnings enable row level security;
 alter table public.moderation_actions enable row level security;
 alter table public.announcements enable row level security;
 alter table public.message_reports enable row level security;
+alter table public.presence_sessions enable row level security;
 revoke all on public.mutes, public.warnings, public.moderation_actions,
-  public.announcements, public.message_reports from anon, authenticated;
+  public.presence_sessions, public.announcements, public.message_reports from anon, authenticated;
 
 drop policy if exists p_announcements_read on public.announcements;
 create policy p_announcements_read on public.announcements for select to authenticated
@@ -75,6 +82,47 @@ end $$;
 drop trigger if exists trg_check_temporary_mute on public.messages;
 create trigger trg_check_temporary_mute before insert on public.messages
 for each row execute function public.check_temporary_mute();
+
+create or replace function public.heartbeat() returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_active() then raise exception 'not_allowed'; end if;
+  insert into public.presence_sessions (user_id, last_seen)
+  values (auth.uid(), now())
+  on conflict (user_id) do update set last_seen = now();
+  delete from public.presence_sessions where last_seen < now() - interval '3 minutes';
+end $$;
+
+create or replace function public.leave_presence() returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is not null then
+    delete from public.presence_sessions where user_id = auth.uid();
+  end if;
+end $$;
+
+create or replace function public.online_users() returns uuid[]
+language sql stable security definer set search_path = '' as $$
+  select coalesce(array_agg(user_id order by last_seen desc), array[]::uuid[])
+  from public.presence_sessions
+  where last_seen > now() - interval '90 seconds';
+$$;
+
+create or replace function public.my_warnings() returns json
+language sql stable security definer set search_path = '' as $$
+  select coalesce(json_agg(json_build_object(
+    'id', id, 'reason', reason, 'created_at', created_at)
+    order by created_at desc), '[]'::json)
+  from public.warnings
+  where user_id = auth.uid() and read_at is null;
+$$;
+
+create or replace function public.acknowledge_warning(warning_id uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.warnings set read_at = now()
+  where id = warning_id and user_id = auth.uid();
+end $$;
 
 create or replace function public.admin_pin(mid uuid, state boolean) returns void
 language plpgsql security definer set search_path = '' as $$
@@ -303,5 +351,6 @@ grant execute on function public.is_active(), public.is_admin(), public.can_acce
   public.admin_delete_message(uuid), public.admin_announce(text), public.admin_moderation_state(),
   public.create_message_report(uuid, text), public.admin_reports(), public.admin_resolve_report(uuid, text),
   public.admin_delete_reported_message(uuid),
+  public.heartbeat(), public.leave_presence(), public.online_users(), public.my_warnings(), public.acknowledge_warning(uuid),
   public.admin_stats(), public.upload_allowed(text)
   to authenticated;

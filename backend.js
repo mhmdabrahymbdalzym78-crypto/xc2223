@@ -98,11 +98,17 @@
         const rows = await ok(await sb.from('announcements').select('text').limit(1));
         return rows[0]?.text || null;
       },
+      async heartbeat() { ok(await sb.rpc('heartbeat')); },
+      async leavePresence() { ok(await sb.rpc('leave_presence')); },
+      async onlineUsers() { return ok(await sb.rpc('online_users')) || []; },
+      async myWarnings() { return ok(await sb.rpc('my_warnings')) || []; },
+      async acknowledgeWarning(id) { ok(await sb.rpc('acknowledge_warning', { warning_id: id })); },
       async listen(onChange, onOnline) {
         await sb.realtime.setAuth();
-        dbCh = sb.channel('db-changes')
+        dbCh = sb.channel('nexus:lobby', { config: { private: true } })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, onChange)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'reactions' }, onChange)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'warnings' }, onChange)
           .subscribe();
         lobby = sb.channel('nexus:lobby', { config: { private: true, presence: { key: uid } } });
         lobby.on('presence', { event: 'sync' }, () => onOnline(Object.keys(lobby.presenceState())))
@@ -186,6 +192,11 @@
         done();
       },
       async announcement() { return this.announcementText; },
+      async heartbeat() {},
+      async leavePresence() {},
+      async onlineUsers() { return ['me','s','l']; },
+      async myWarnings() { return [...this.warnings]; },
+      async acknowledgeWarning(id) { this.warnings = this.warnings.filter(w => w.id !== id); },
       async moderationState() { return { mutes: [...this.muted].map(([user_id, value]) => ({ user_id, ...value })), warnings: this.warnings, actions: [], announcement: this.announcementText, reports: this.reports.filter(r => r.status === 'open') }; },
       async deleteUser(id) { people.splice(people.findIndex(p => p.id === id), 1); list = list.filter(m => m.sender_id !== id); done(); },
       async clearRoom(r) { list = list.filter(m => m.room_id !== r); done(); },
