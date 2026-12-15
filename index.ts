@@ -20,7 +20,7 @@ Deno.serve(async (req) => {
   const { data, error } = await db.rpc('orphan_files');
   if (error) return new Response('failed', { status: 500, headers: cors });
   let removed = 0;
-  for (const bucket of ['chat-images', 'avatars']) {
+  for (const bucket of ['chat-images', 'chat-audio', 'avatars']) {
     const paths = data.filter((f: { bucket: string }) => f.bucket === bucket).map((f: { path: string }) => f.path);
     if (!paths.length) continue;
     const res = await db.storage.from(bucket).remove(paths);

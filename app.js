@@ -19,6 +19,7 @@ const ICONS = {
   crown: 'M3 7l4.500 4L12 4l4.500 7L21 7l-2 12H5z', hash: 'M5 9h15 M4 15h15 M10 3 8 21 M16 3l-2 18',
   search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M21 21l-4-4', info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 11v5 M12 8h.01', down: 'M6 9l6 6 6-6',
   palette: 'M12 3a9 9 0 1 0 0 18c2 0 2-1.5 1.5-2.5s0-2.5 2-2.500H18a3 3 0 0 0 3-3c0-6-4-10-9-10z M7.500 11h.01 M10 7.500h.01 M15 7.500h.01',
+  mic: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3', play: 'M8 5l11 7-11 7z', pause: 'M8 5v14 M16 5v14',
   pin: 'M12 17v5 M7 3h10l-1 7 3 4H5l3-4z', logout: 'M10 4H4v16h6 M15 8l4 4-4 4 M19 12H9'
 };
 function icon(name) {
@@ -162,10 +163,12 @@ async function loadMessages() {
   if (S.room.id !== id) return;
   if (data.some(m => !S.people.has(m.sender_id))) await loadDirectory();
   const box = $('messages'), stick = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+  if (VOICE.id && !data.some(m => m.id === VOICE.id)) stopVoice();
   S.msgs = data; renderMessages(); renderInfo();
   if (stick) box.scrollTop = box.scrollHeight;
 }
 async function openRoom(id) {
+  stopRec(false); stopVoice();
   S.room = S.rooms.find(r => r.id === id);
   S.msgs = []; S.reply = null; S.open = null; S.query = ''; $('search').value = ''; $('typing').textContent = '';
   closeSide(); markSeen(id); renderSide(); renderHeader(); renderReply(); renderMessages();
@@ -262,7 +265,7 @@ function renderHeader() {
   $('room-title').textContent = p ? p.display_name : r.name;
   $('room-sub').textContent = p ? (S.online.has(p.id) ? 'متصل الآن' : 'محادثة خاصة') : r.description || '';
 }
-const preview = m => m.body || '📷 صورة';
+const preview = m => m.body || (m.audio_path ? '🎤 رسالة صوتية' : '📷 صورة');
 function jump(id) {
   const n = document.querySelector(`[data-id="${CSS.escape(id)}"]`);
   if (!n) return;
@@ -301,6 +304,7 @@ function bubble(m) {
     img.onclick = () => { $('image-full').src = img.src; $('image-dlg').showModal(); };
     box.append(img);
   }
+  if (m.audio_path) box.append(voiceUi(m));
   if (m.body) box.append(el('div', { className: 'body', textContent: m.body }));
   const meta = el('div', { className: 'meta' }, el('time', { textContent: new Date(m.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) }));
   const reacted = e => m.reactions.some(r => r.emoji === e && r.user_id === S.me);
@@ -438,6 +442,7 @@ async function renderAdmin() {
   $('meters').replaceChildren(
     meter('الرسائل النصية', use.texts, 100, `${use.texts} من 100`),
     meter('الصور', use.images, 40, `${use.images} من 40`),
+    meter('الرسائل الصوتية', use.voices ?? 0, 40, `${use.voices ?? 0} من 40`),
     meter('مساحة التخزين', use.bytes, 1073741824, `${(use.bytes / 1048576).toFixed(1)} ميجا من 1 جيجا`));
   const stat = (n, label) => el('div', {}, el('b', { textContent: n }), document.createTextNode(label));
   $('stats').replaceChildren(stat(S.people.size, 'الأعضاء'), stat(S.online.size, 'متصل الآن'), stat(banned.size, 'محظور'));
@@ -452,6 +457,120 @@ $('clear-room').onclick = guard(async () => {
   if (!confirm(`مسح كل رسائل "${S.room.name}"؟`)) return;
   await api.clearRoom(S.room.id); api.cleanup(); await refreshAll(); toast('تم التنظيف');
 });
+
+/* ===== الرسائل الصوتية ===== */
+const fmt = ms => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+// المشغّل الحالي يعيش خارج الرسائل: إعادة رسم المحادثة (رد فعل، رسالة جديدة) لا توقف الصوت
+const VOICE = { id: null, audio: null, ui: null, rate: 1 };
+function stopVoice() {
+  const { ui, audio: a } = VOICE;
+  VOICE.id = VOICE.audio = VOICE.ui = null;
+  if (a) { a.pause(); a.removeAttribute('src'); a.load(); }
+  ui?.sync();
+}
+function voiceUi(m) {
+  const play = el('button', { type: 'button', className: 'play' });
+  const bar = el('i'), time = el('time', { textContent: fmt(m.audio_ms) });
+  const rate = el('button', { type: 'button', className: 'rate', title: 'سرعة التشغيل' });
+  const ui = { sync() {
+    const live = VOICE.id === m.id && VOICE.audio, playing = live && !VOICE.audio.paused;
+    const t = live ? VOICE.audio.currentTime * 1000 : 0;
+    play.replaceChildren(icon(playing ? 'pause' : 'play')); play.title = playing ? 'إيقاف مؤقت' : 'تشغيل';
+    bar.style.width = Math.min(100, t / m.audio_ms * 100) + '%';
+    time.textContent = fmt(t > 0 ? t : m.audio_ms); rate.textContent = VOICE.rate + '×';
+  } };
+  play.onclick = guard(async () => {
+    if (VOICE.id === m.id && VOICE.audio) { VOICE.audio.paused ? await VOICE.audio.play() : VOICE.audio.pause(); return; }
+    stopVoice();
+    const a = new Audio();
+    Object.assign(VOICE, { id: m.id, audio: a, ui });
+    a.playbackRate = VOICE.rate;
+    for (const ev of ['play', 'pause', 'timeupdate']) a.addEventListener(ev, () => VOICE.ui?.sync());
+    a.addEventListener('ended', stopVoice);
+    a.addEventListener('error', () => { if (VOICE.audio === a) { stopVoice(); toast('تعذّر تشغيل الصوت'); } });
+    ui.sync();
+    const url = await api.audioUrl(m.audio_path);
+    if (VOICE.audio !== a) return;
+    a.src = url; await a.play();
+  });
+  rate.onclick = () => {
+    VOICE.rate = [1, 1.5, 2][([1, 1.5, 2].indexOf(VOICE.rate) + 1) % 3];
+    if (VOICE.audio) VOICE.audio.playbackRate = VOICE.rate;
+    document.querySelectorAll('.voice .rate').forEach(b => b.textContent = VOICE.rate + '×');
+  };
+  const node = el('div', { className: 'voice' }, play, el('span', { className: 'track' }, bar), time, rate);
+  if (VOICE.id === m.id) VOICE.ui = ui;
+  ui.sync();
+  return node;
+}
+
+/* تسجيل رسالة صوتية: صوت Opus منخفض الحجم (دقيقتان ≈ 360 كيلوبايت) */
+const REC = { mr: null, stream: null, chunks: [], t0: 0, tick: 0, ctx: null, level: null, room: null, reply: null, keep: false };
+const REC_MAX = 120000, REC_MIN = 800;
+const recMime = () => ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => window.MediaRecorder?.isTypeSupported(t)) || '';
+function recCleanup() {
+  clearInterval(REC.tick);
+  REC.stream?.getTracks().forEach(t => t.stop());
+  REC.ctx?.close().catch(() => {});
+  REC.mr = REC.stream = REC.ctx = REC.level = null;
+  $('composer').classList.remove('recording'); $('rec').hidden = true; $('rec-level').style.width = '0';
+}
+function stopRec(send) {
+  if (!REC.mr || REC.mr.state === 'inactive') return;
+  REC.keep = send; REC.mr.stop();
+}
+async function startRec() {
+  if (REC.mr || sending) return;
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('متصفحك لا يدعم التسجيل الصوتي، جرّب Chrome');
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  catch (e) { return toast(/NotAllowed|Permission/i.test(e.name) ? 'اسمح للموقع باستخدام الميكروفون ثم أعد المحاولة' : 'لا يوجد ميكروفون متاح'); }
+  if (REC.mr) { stream.getTracks().forEach(t => t.stop()); return; }
+  stopVoice();
+  const mime = recMime();
+  let mr;
+  try { mr = new MediaRecorder(stream, { ...(mime && { mimeType: mime }), audioBitsPerSecond: 24000 }); }
+  catch { stream.getTracks().forEach(t => t.stop()); return toast('تعذّر بدء التسجيل'); }
+  Object.assign(REC, { mr, stream, chunks: [], t0: Date.now(), room: S.room.id, reply: S.reply?.id || null, keep: false });
+  mr.ondataavailable = e => { if (e.data.size) REC.chunks.push(e.data); };
+  mr.onstop = () => guard(finishRec)(mr);
+  mr.onerror = () => { REC.keep = false; recCleanup(); toast('تعذّر التسجيل'); };
+  // مؤشر مستوى الصوت يطمئنك أن الميكروفون يلتقط فعلًا
+  try {
+    const ctx = new AudioContext(), an = ctx.createAnalyser(), buf = new Uint8Array(256);
+    an.fftSize = 256; ctx.createMediaStreamSource(stream).connect(an); ctx.resume().catch(() => {});
+    REC.ctx = ctx;
+    REC.level = () => { an.getByteTimeDomainData(buf); let peak = 0; for (const v of buf) peak = Math.max(peak, Math.abs(v - 128)); return peak / 128; };
+  } catch { REC.level = null; }
+  mr.start(1000);
+  $('composer').classList.add('recording'); $('rec').hidden = false; $('rec-time').textContent = '0:00';
+  REC.tick = setInterval(() => {
+    const ms = Date.now() - REC.t0;
+    $('rec-time').textContent = fmt(ms);
+    $('rec-level').style.width = Math.min(100, (REC.level?.() || 0) * 230) + '%';
+    if (ms >= REC_MAX) { toast('وصلت للحد الأقصى: دقيقتان'); stopRec(true); }
+  }, 100);
+}
+async function finishRec(mr) {
+  const { chunks, t0, room, reply, keep } = REC, ms = Date.now() - t0;
+  recCleanup();
+  if (!keep) return;
+  if (ms < REC_MIN) return toast('التسجيل قصير جدًا');
+  const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
+  if (blob.size > 580000) return toast('التسجيل كبير جدًا');
+  sending = true;
+  try {
+    toast('جارٍ إرسال الرسالة الصوتية…');
+    await api.sendVoice(room, blob, Math.min(ms, REC_MAX), reply);
+    if (S.room.id === room) { S.reply = null; renderReply(); await loadMessages(); $('messages').scrollTop = $('messages').scrollHeight; }
+    S.recent = await api.recent(); markSeen(S.room.id); renderSide(); api.cleanup(); beep();
+  } finally { sending = false; }
+}
+$('mic').onclick = guard(startRec);
+$('rec-send').onclick = () => stopRec(true);
+$('rec-cancel').onclick = () => stopRec(false);
+// لو خرجت من التطبيق أثناء التسجيل، أندرويد يكتم الميكروفون فنلغي التسجيل بدل إرسال صمت
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopRec(false); });
 
 setMode('login');
 if (api.demo) { say('وضع المعاينة: اضغط «دخول» لتجربة الشكل ببيانات وهمية', true); }

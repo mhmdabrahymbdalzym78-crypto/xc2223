@@ -26,7 +26,7 @@
       async isAdmin() { return ok(await sb.rpc('is_admin')); },
       async profiles() { return ok(await sb.from('profiles').select('id,display_name,avatar_path').order('display_name').limit(1000)); },
       async rooms() { return ok(await sb.from('rooms').select('*').order('position')); },
-      async recent() { return ok(await sb.from('messages').select('id,room_id,sender_id,body,image_path,created_at').order('created_at', { ascending: false }).limit(200)); },
+      async recent() { return ok(await sb.from('messages').select('id,room_id,sender_id,body,image_path,audio_path,audio_ms,created_at').order('created_at', { ascending: false }).limit(200)); },
       async stats() { return ok(await sb.rpc('admin_stats')); },
       // تطلب من السيرفر مسح ملفات الرسائل المحذوفة؛ فشلها لا يعطل التطبيق
       cleanup() { sb.functions.invoke('cleanup').then(r => r.error && console.warn('cleanup', r.error)); },
@@ -41,17 +41,29 @@
         try { await this.send(room, body, reply, path); }
         catch (e) { await sb.storage.from('chat-images').remove([path]); throw e; }
       },
-      // روابط موقعة مؤقتة: صور المحادثات ليست عامة
-      async imageUrl(path) {
-        const hit = urls.get(path);
+      // الصوتيات: نرفع الملف أولًا ثم نسجل الرسالة، وإن فشل التسجيل نحذف الملف
+      async sendVoice(room, blob, ms, reply) {
+        const ext = /mp4/.test(blob.type) ? 'm4a' : /ogg/.test(blob.type) ? 'ogg' : 'webm';
+        const mime = { m4a: 'audio/mp4', ogg: 'audio/ogg', webm: 'audio/webm' }[ext];
+        const path = `${room}/${uid}/${crypto.randomUUID()}.${ext}`;
+        ok(await sb.storage.from('chat-audio').upload(path, blob, { contentType: mime }));
+        try { ok(await sb.from('messages').insert({ room_id: room, body: '', reply_to: reply, audio_path: path, audio_ms: ms })); }
+        catch (e) { await sb.storage.from('chat-audio').remove([path]); throw e; }
+      },
+      // روابط موقعة مؤقتة: صور وصوتيات المحادثات ليست عامة
+      async signed(bucket, path) {
+        const key = bucket + '/' + path, hit = urls.get(key);
         if (hit && hit.until > Date.now()) return hit.url;
-        const url = ok(await sb.storage.from('chat-images').createSignedUrl(path, 3600)).signedUrl;
-        urls.set(path, { url, until: Date.now() + 3000000 });
+        const url = ok(await sb.storage.from(bucket).createSignedUrl(path, 3600)).signedUrl;
+        urls.set(key, { url, until: Date.now() + 3000000 });
         return url;
       },
+      imageUrl(path) { return this.signed('chat-images', path); },
+      audioUrl(path) { return this.signed('chat-audio', path); },
       avatarUrl: path => sb.storage.from('avatars').getPublicUrl(path).data.publicUrl,
       async remove(m) {
         if (m.image_path) await sb.storage.from('chat-images').remove([m.image_path]);
+        if (m.audio_path) await sb.storage.from('chat-audio').remove([m.audio_path]);
         ok(await sb.from('messages').delete().eq('id', m.id));
       },
       async react(message_id, emoji, on) {
@@ -98,7 +110,7 @@
       .map(([id, display_name]) => ({ id, display_name, avatar_path: null }));
     const rooms = [{ id: 'c0', kind: 'channel', name: 'الغرفة العامة', description: 'مساحة النقاش المفتوحة لكل الأعضاء' }];
     let n = 0, changed = () => {};
-    const msg = (room_id, sender_id, body, min, extra = {}) => ({ id: 'm' + ++n, room_id, sender_id, body, created_at: ago(min), reactions: [], reply_to: null, image_path: null, pinned: false, ...extra });
+    const msg = (room_id, sender_id, body, min, extra = {}) => ({ id: 'm' + ++n, room_id, sender_id, body, created_at: ago(min), reactions: [], reply_to: null, image_path: null, audio_path: null, audio_ms: null, pinned: false, ...extra });
     let list = [
       msg('c0', 's', 'أهلًا بالجميع في NEXUS ✨ مرحبًا بكل عضو جديد.', 52, { pinned: true, reactions: [{ user_id: 'o', emoji: '🔥' }, { user_id: 'l', emoji: '❤️' }] }),
       msg('c0', 'o', 'الشكل الجديد فخم جدًا 👏', 31),
@@ -113,12 +125,13 @@
       async isActive() { return true; }, async isAdmin() { return true; },
       async profiles() { return people; }, async rooms() { return rooms; },
       async recent() { return [...list].sort((a, b) => b.created_at.localeCompare(a.created_at)); },
-      async stats() { return { texts: list.filter(m => !m.image_path).length, images: list.filter(m => m.image_path).length, bytes: 3.2e6 }; },
+      async stats() { return { texts: list.filter(m => !m.image_path && !m.audio_path).length, images: list.filter(m => m.image_path).length, voices: list.filter(m => m.audio_path).length, bytes: 3.2e6 }; },
       cleanup() {},
       async messages(r) { return list.filter(m => m.room_id === r); },
       async send(r, body, reply_to, image_path = null) { list.push(msg(r, 'me', body, 0, { reply_to, image_path })); done(); },
       async sendImage(r, blob, body, reply) { await this.send(r, body, reply, URL.createObjectURL(blob)); },
-      async imageUrl(p) { return p; }, avatarUrl: p => p,
+      async sendVoice(r, blob, ms, reply) { list.push(msg(r, 'me', '', 0, { reply_to: reply, audio_path: URL.createObjectURL(blob), audio_ms: ms })); done(); },
+      async imageUrl(p) { return p; }, async audioUrl(p) { return p; }, avatarUrl: p => p,
       async remove(m) { list = list.filter(x => x.id !== m.id); done(); },
       async react(id, emoji, on) { const m = list.find(x => x.id === id); m.reactions = on ? [...m.reactions, { user_id: 'me', emoji }] : m.reactions.filter(r => !(r.user_id === 'me' && r.emoji === emoji)); done(); },
       async saveProfile(name, blob) { people[0].display_name = name; if (blob) people[0].avatar_path = URL.createObjectURL(blob); },

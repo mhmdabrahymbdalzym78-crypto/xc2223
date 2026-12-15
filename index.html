@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; media-src 'self' blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#040608">
 <meta name="mobile-web-app-capable" content="yes">
@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="luxe.css">
 <link rel="stylesheet" href="theme-galaxy.css">
+<link rel="stylesheet" href="voice.css">
 </head>
 <body>
 <div id="splash" class="splash" aria-hidden="true"><div class="seal"><span class="mark">N</span></div><span class="word">NEXUS</span><i></i></div>
@@ -109,7 +110,14 @@
       <button type="button" class="icon" id="attach" data-icon="image" title="صورة"></button>
       <input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden>
       <textarea id="text" rows="1" maxlength="2000" placeholder="اكتب رسالة…"></textarea>
+      <button type="button" class="icon" id="mic" data-icon="mic" title="تسجيل رسالة صوتية"></button>
       <button class="send" data-icon="send" title="إرسال"></button>
+      <div id="rec" class="rec" hidden>
+        <button type="button" class="icon" id="rec-cancel" data-icon="x" title="إلغاء التسجيل"></button>
+        <span class="dot" aria-hidden="true"></span><time id="rec-time">0:00</time>
+        <span class="level" aria-hidden="true"><i id="rec-level"></i></span>
+        <button type="button" class="send" id="rec-send" data-icon="send" title="إرسال الرسالة الصوتية"></button>
+      </div>
     </form>
   </main>
 

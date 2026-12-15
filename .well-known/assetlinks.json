@@ -3,6 +3,9 @@
   "target": {
     "namespace": "android_app",
     "package_name": "app.vercel.xc2223.twa",
-    "sha256_cert_fingerprints": ["C8:77:5A:65:62:13:A3:DC:BD:E9:41:C8:DE:D8:E1:DB:B1:30:8B:9C:25:83:6A:34:27:64:8B:C4:9C:0A:5E:E4"]
+    "sha256_cert_fingerprints": [
+      "8E:63:62:C8:7B:66:34:BA:E6:AC:D2:AF:95:79:14:5F:EB:62:BC:EF:99:E1:3E:E8:3A:B2:D4:9D:51:A1:68:7C",
+      "C8:77:5A:65:62:13:A3:DC:BD:E9:41:C8:DE:D8:E1:DB:B1:30:8B:9C:25:83:6A:34:27:64:8B:C4:9C:0A:5E:E4"
+    ]
   }
 }]

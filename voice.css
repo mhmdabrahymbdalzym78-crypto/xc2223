@@ -1,0 +1,18 @@
+/* الرسائل الصوتية: شريط التسجيل داخل خانة الكتابة + مشغّل داخل الفقاعة */
+.composer .rec{display:none;flex:1;min-width:0;align-items:center;gap:10px}
+.composer .rec:not([hidden]){display:flex}
+.composer.recording>:not(.rec){display:none}
+.rec .dot{width:10px;height:10px;flex:none;border-radius:50%;background:var(--red);animation:rec-pulse 1s ease-in-out infinite}
+.rec time{min-width:42px;font-weight:700;font-variant-numeric:tabular-nums;direction:ltr;text-align:center}
+.rec .level{flex:1;height:5px;border-radius:5px;background:var(--line);overflow:hidden}
+.rec .level i{display:block;height:100%;width:0;border-radius:5px;background:linear-gradient(90deg,var(--gold),var(--gold2));transition:width .1s linear}
+@keyframes rec-pulse{50%{opacity:.25;transform:scale(.8)}}
+
+.voice{display:flex;align-items:center;gap:10px;min-width:min(240px,64vw);padding:4px 0}
+.voice .play{width:40px;height:40px;flex:none;border-radius:50%;display:grid;place-items:center;color:#1a1308;background:linear-gradient(135deg,var(--gold2),var(--gold));box-shadow:0 8px 18px -8px rgba(var(--rgb,216,180,106),.8)}
+.voice .play svg{fill:currentColor}
+.voice .track{flex:1;height:5px;border-radius:5px;background:rgba(127,127,127,.32);overflow:hidden}
+.voice .track i{display:block;height:100%;width:0;border-radius:5px;background:var(--gold2)}
+.voice time{min-width:34px;font-size:11.5px;font-variant-numeric:tabular-nums;direction:ltr;opacity:.9}
+.voice .rate{flex:none;padding:2px 8px;border-radius:12px;border:1px solid var(--line);font-size:11px;font-weight:800;direction:ltr}
+@media (prefers-reduced-motion:reduce){.rec .dot{animation:none}}
