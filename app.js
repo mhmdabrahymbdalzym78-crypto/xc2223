@@ -292,6 +292,23 @@ function renderMessages() {
   if (!nodes.length) nodes.push(el('div', { className: 'empty', textContent: S.query ? 'لا توجد نتائج' : 'ابدأ المحادثة بأول رسالة ✨' }));
   $('messages').replaceChildren(...nodes);
 }
+/* الروابط تصبح قابلة للضغط. نبني العناصر بـ DOM فقط (لا innerHTML) ونقبل http/https فقط */
+const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"'؀-ۿ]+/giu;
+function linkify(text) {
+  const out = []; let last = 0;
+  for (const m of text.matchAll(URL_RE)) {
+    const url = m[0].replace(/[.,!?;:)\]}"'»]+$/u, '');   // علامات الترقيم في آخر الرابط ليست منه
+    const href = /^www\./i.test(url) ? 'https://' + url : url;
+    let ok = false;
+    try { ok = /^https?:$/.test(new URL(href).protocol) && url.length > 4; } catch {}
+    if (!ok) continue;
+    out.push(text.slice(last, m.index),
+      el('a', { href, textContent: url, target: '_blank', rel: 'noopener noreferrer nofollow', className: 'msg-link' }));
+    last = m.index + url.length;
+  }
+  out.push(text.slice(last));
+  return out;
+}
 function bubble(m) {
   const mine = m.sender_id === S.me, p = S.people.get(m.sender_id);
   const box = el('div', { className: 'bubble' });
@@ -305,7 +322,7 @@ function bubble(m) {
     box.append(img);
   }
   if (m.audio_path) box.append(voiceUi(m));
-  if (m.body) box.append(el('div', { className: 'body', textContent: m.body }));
+  if (m.body) box.append(el('div', { className: 'body' }, ...linkify(m.body)));
   const meta = el('div', { className: 'meta' }, el('time', { textContent: new Date(m.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) }));
   const reacted = e => m.reactions.some(r => r.emoji === e && r.user_id === S.me);
   const toggle = e => guard(async () => { await api.react(m.id, e, !reacted(e)); await loadMessages(); });
