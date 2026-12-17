@@ -115,7 +115,7 @@ $('auth-form').onsubmit = async e => {
 };
 
 /* ===== التطبيق ===== */
-const S = { me: null, admin: false, people: new Map(), rooms: [], room: null, msgs: [], messageFingerprint: '', online: new Set(), reply: null, query: '', open: null, sound: true, recent: [], filter: 'all', seen: {}, announcement: null };
+const S = { me: null, admin: false, people: new Map(), rooms: [], room: null, msgs: [], messageNodes: new Map(), messageFingerprints: new Map(), dayNodes: new Map(), emptyMessageNode: null, online: new Set(), reply: null, query: '', open: null, sound: true, recent: [], filter: 'all', seen: {}, announcement: null };
 const seenKey = () => 'nexus_seen_' + S.me;
 function markSeen(id) {
   S.seen[id] = Date.now();
@@ -169,34 +169,48 @@ async function loadDirectory() {
   S.people = new Map(people.map(p => [p.id, p])); S.rooms = rooms;
 }
 let refreshTimer;
+let refreshInFlight = false, refreshPending = false;
 function scheduleRefresh() {
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(guard(async () => {
-    const before = new Set(S.msgs.map(m => m.id));
-    await loadMessages();
-    if (S.msgs.some(m => !before.has(m.id) && m.sender_id !== S.me)) beep();
-    // محادثة خاصة جديدة بدأها طرف آخر
-    [S.rooms, S.recent] = await Promise.all([api.rooms(), api.recent()]);
-    if (!document.hidden) markSeen(S.room.id);
-    renderSide();
+    if (refreshInFlight) { refreshPending = true; return; }
+    refreshInFlight = true;
+    try {
+      const before = new Set(S.msgs.map(m => m.id));
+      await loadMessages();
+      if (S.msgs.some(m => !before.has(m.id) && m.sender_id !== S.me)) beep();
+      // محادثة خاصة جديدة بدأها طرف آخر
+      [S.rooms, S.recent] = await Promise.all([api.rooms(), api.recent()]);
+      if (!document.hidden) markSeen(S.room.id);
+      renderSide();
+    } finally {
+      refreshInFlight = false;
+      if (refreshPending) { refreshPending = false; scheduleRefresh(); }
+    }
   }), 150);
 }
 async function loadMessages() {
   const id = S.room.id, data = await api.messages(id);
   if (S.room.id !== id) return;
   if (data.some(m => !S.people.has(m.sender_id))) await loadDirectory();
-  const box = $('messages'), stick = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+  const box = $('messages');
+  const scrollTop = box.scrollTop;
+  const boxTop = box.getBoundingClientRect().top;
+  const anchor = [...box.querySelectorAll('.m')].find(row => row.getBoundingClientRect().bottom > boxTop);
+  const anchorId = anchor?.dataset.id;
+  const anchorOffset = anchor ? anchor.getBoundingClientRect().top - boxTop : 0;
+  const stick = box.scrollHeight - scrollTop - box.clientHeight < 120;
   if (VOICE.id && !data.some(m => m.id === VOICE.id)) stopVoice();
-  const fingerprint = data.map(m => [
-    m.id, m.sender_id, m.body, m.image_path, m.audio_path, m.audio_ms,
-    m.reply_to, m.pinned, m.created_at,
-    (m.reactions || []).map(r => [r.user_id, r.emoji]).sort().map(x => x.join(':')).join(',')
-  ]).map(x => x.join('|')).join(';');
-  const changed = fingerprint !== S.messageFingerprint;
-  S.messageFingerprint = fingerprint;
   S.msgs = data;
-  if (changed) { renderMessages(); renderInfo(); }
+  renderMessages();
+  renderInfo();
   if (stick) box.scrollTop = box.scrollHeight;
+  else {
+    const currentAnchor = anchorId && box.querySelector(`[data-id="${CSS.escape(anchorId)}"]`);
+    box.scrollTop = currentAnchor
+      ? scrollTop + currentAnchor.getBoundingClientRect().top - boxTop - anchorOffset
+      : scrollTop;
+  }
 }
 function renderAnnouncement() {
   const bar = $('owner-announcement-bar');
@@ -206,6 +220,11 @@ function renderAnnouncement() {
 async function openRoom(id) {
   stopRec(false); stopVoice();
   S.room = S.rooms.find(r => r.id === id);
+  S.messageNodes.clear();
+  S.messageFingerprints.clear();
+  S.dayNodes.clear();
+  S.emptyMessageNode = null;
+  $('messages').replaceChildren();
   renderAnnouncement();
   S.msgs = []; S.reply = null; S.open = null; S.query = ''; $('search').value = ''; $('typing').textContent = '';
   closeSide(); markSeen(id); renderSide(); renderHeader(); renderReply(); renderMessages();
@@ -311,23 +330,98 @@ function jump(id) {
 }
 function renderMessages() {
   const pin = S.msgs.find(m => m.pinned);
-  $('pinned').hidden = !pin;
-  if (pin) { $('pinned').replaceChildren(icon('pin'), el('span', { textContent: preview(pin) })); $('pinned').onclick = () => jump(pin.id); }
+  const pinned = $('pinned'), pinText = pin ? preview(pin) : '';
+  if (pinned.dataset.messageId !== (pin?.id || '') || pinned.dataset.text !== pinText) {
+    pinned.hidden = !pin;
+    pinned.dataset.messageId = pin?.id || '';
+    pinned.dataset.text = pinText;
+    if (pin) {
+      pinned.replaceChildren(icon('pin'), el('span', { textContent: pinText }));
+      pinned.onclick = () => jump(pin.id);
+    } else {
+      pinned.replaceChildren();
+      pinned.onclick = null;
+    }
+  }
   const shown = S.msgs.filter(m => !S.query || m.body.toLowerCase().includes(S.query));
+  const box = $('messages');
   let day = '';
-  const nodes = [];
+  const desired = [];
+  const wantedIds = new Set(S.msgs.map(m => m.id));
+  const fingerprint = m => JSON.stringify([
+    m.id, m.sender_id, m.body, m.image_path, m.audio_path, m.audio_ms,
+    m.reply_to, m.pinned, m.created_at,
+    S.people.get(m.sender_id)?.display_name,
+    S.people.get(m.sender_id)?.avatar_path,
+    S.room.kind, S.admin, S.open === m.id,
+    (m.reactions || []).map(r => [r.user_id, r.emoji]).sort()
+  ]);
+  const visibleDayKeys = new Set();
   let prev = null;
   for (const m of shown) {
     const d = new Date(m.created_at).toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' });
-    if (d !== day) { nodes.push(el('div', { className: 'day', textContent: day = d })); prev = null; }
-    const row = bubble(m);
-    // رسائل نفس الشخص المتتالية تُجمع معًا
-    if (prev && prev.sender_id === m.sender_id && Date.parse(m.created_at) - Date.parse(prev.created_at) < 300000) row.classList.add('grouped');
-    if (/^(\p{Extended_Pictographic}\uFE0F?){1,3}$/u.test(m.body)) row.classList.add('jumbo');
-    nodes.push(row); prev = m;
+    if (d !== day) {
+      const dayKey = 'day:' + d;
+      let dayNode = S.dayNodes.get(dayKey);
+      if (!dayNode) {
+        dayNode = el('div', { className: 'day', textContent: d });
+        dayNode.dataset.key = dayKey;
+        S.dayNodes.set(dayKey, dayNode);
+      }
+      desired.push(dayNode);
+      visibleDayKeys.add(dayKey);
+      day = d;
+      prev = null;
+    }
+
+    const key = 'message:' + m.id, nextFingerprint = fingerprint(m);
+    let entry = S.messageNodes.get(m.id);
+    if (!entry || S.messageFingerprints.get(m.id) !== nextFingerprint) {
+      const row = bubble(m);
+      row.dataset.id = m.id;
+      row.dataset.key = key;
+      entry = { node: row };
+      S.messageNodes.set(m.id, entry);
+      S.messageFingerprints.set(m.id, nextFingerprint);
+    }
+
+    const grouped = !!(prev && prev.sender_id === m.sender_id &&
+      Date.parse(m.created_at) - Date.parse(prev.created_at) < 300000);
+    entry.node.classList.toggle('grouped', grouped);
+    entry.node.classList.toggle('jumbo', /^(\p{Extended_Pictographic}\uFE0F?){1,3}$/u.test(m.body));
+    desired.push(entry.node);
+    prev = m;
   }
-  if (!nodes.length) nodes.push(el('div', { className: 'empty', textContent: S.query ? 'لا توجد نتائج' : 'ابدأ المحادثة بأول رسالة ✨' }));
-  $('messages').replaceChildren(...nodes);
+
+  for (const [id, entry] of S.messageNodes) {
+    if (!wantedIds.has(id)) {
+      entry.node.remove();
+      S.messageNodes.delete(id);
+      S.messageFingerprints.delete(id);
+    }
+  }
+
+  if (!desired.length) {
+    if (!S.emptyMessageNode || S.emptyMessageNode.textContent !== (S.query ? 'لا توجد نتائج' : 'ابدأ المحادثة بأول رسالة ✨')) {
+      S.emptyMessageNode = el('div', { className: 'empty', textContent: S.query ? 'لا توجد نتائج' : 'ابدأ المحادثة بأول رسالة ✨' });
+      S.emptyMessageNode.dataset.key = 'empty';
+    }
+    desired.push(S.emptyMessageNode);
+  } else {
+    S.emptyMessageNode?.remove();
+  }
+
+  for (const [key, node] of S.dayNodes) {
+    if (!visibleDayKeys.has(key)) {
+      node.remove();
+      S.dayNodes.delete(key);
+    }
+  }
+
+  desired.forEach((node, index) => {
+    if (box.children[index] !== node) box.insertBefore(node, box.children[index] || null);
+  });
+  while (box.children.length > desired.length) box.lastElementChild.remove();
 }
 /* الروابط تصبح قابلة للضغط. نبني العناصر بـ DOM فقط (لا innerHTML) ونقبل http/https فقط */
 const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"'؀-ۿ]+/giu;
