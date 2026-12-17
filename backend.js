@@ -6,7 +6,7 @@
 
   function live() {
     const sb = window.supabase.createClient(cfg.url, cfg.anonKey);
-    let lobby, roomCh, dbCh, uid;
+    let lobby, roomCh, uid;
     const urls = new Map();
     return {
       demo: false,
@@ -105,12 +105,10 @@
       async acknowledgeWarning(id) { ok(await sb.rpc('acknowledge_warning', { warning_id: id })); },
       async listen(onChange, onOnline) {
         await sb.realtime.setAuth();
-        dbCh = sb.channel('nexus:lobby', { config: { private: true } })
+        lobby = sb.channel('nexus:lobby', { config: { private: true, presence: { key: uid } } })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, onChange)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'reactions' }, onChange)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'warnings' }, onChange)
-          .subscribe();
-        lobby = sb.channel('nexus:lobby', { config: { private: true, presence: { key: uid } } });
         lobby.on('presence', { event: 'sync' }, () => onOnline(Object.keys(lobby.presenceState())))
           .subscribe(s => { if (s === 'SUBSCRIBED') lobby.track({}); });
       },
