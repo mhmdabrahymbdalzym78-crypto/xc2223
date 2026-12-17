@@ -115,7 +115,7 @@ $('auth-form').onsubmit = async e => {
 };
 
 /* ===== التطبيق ===== */
-const S = { me: null, admin: false, people: new Map(), rooms: [], room: null, msgs: [], online: new Set(), reply: null, query: '', open: null, sound: true, recent: [], filter: 'all', seen: {}, announcement: null };
+const S = { me: null, admin: false, people: new Map(), rooms: [], room: null, msgs: [], messageFingerprint: '', online: new Set(), reply: null, query: '', open: null, sound: true, recent: [], filter: 'all', seen: {}, announcement: null };
 const seenKey = () => 'nexus_seen_' + S.me;
 function markSeen(id) {
   S.seen[id] = Date.now();
@@ -187,7 +187,15 @@ async function loadMessages() {
   if (data.some(m => !S.people.has(m.sender_id))) await loadDirectory();
   const box = $('messages'), stick = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
   if (VOICE.id && !data.some(m => m.id === VOICE.id)) stopVoice();
-  S.msgs = data; renderMessages(); renderInfo();
+  const fingerprint = data.map(m => [
+    m.id, m.sender_id, m.body, m.image_path, m.audio_path, m.audio_ms,
+    m.reply_to, m.pinned, m.created_at,
+    (m.reactions || []).map(r => [r.user_id, r.emoji]).sort().map(x => x.join(':')).join(',')
+  ]).map(x => x.join('|')).join(';');
+  const changed = fingerprint !== S.messageFingerprint;
+  S.messageFingerprint = fingerprint;
+  S.msgs = data;
+  if (changed) { renderMessages(); renderInfo(); }
   if (stick) box.scrollTop = box.scrollHeight;
 }
 function renderAnnouncement() {

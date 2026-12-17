@@ -117,7 +117,7 @@
             }
           });
         clearInterval(fallbackRefresh);
-        fallbackRefresh = setInterval(() => onChange({ eventType: 'REFRESH', table: 'messages' }), 2000);
+        fallbackRefresh = setInterval(() => onChange({ eventType: 'REFRESH', table: 'messages' }), 5000);
       },
       joinRoom(id, onTyping) {
         if (roomCh) sb.removeChannel(roomCh);
