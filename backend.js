@@ -6,7 +6,7 @@
 
   function live() {
     const sb = window.supabase.createClient(cfg.url, cfg.anonKey);
-    let lobby, roomCh, uid;
+    let lobby, roomCh, uid, fallbackRefresh;
     const urls = new Map();
     return {
       demo: false,
@@ -110,7 +110,14 @@
           .on('postgres_changes', { event: '*', schema: 'public', table: 'reactions' }, onChange)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'warnings' }, onChange)
         lobby.on('presence', { event: 'sync' }, () => onOnline(Object.keys(lobby.presenceState())))
-          .subscribe(s => { if (s === 'SUBSCRIBED') lobby.track({}); });
+          .subscribe(s => {
+            if (s === 'SUBSCRIBED') {
+              lobby.track({});
+              onChange({ eventType: 'REFRESH', table: 'messages' });
+            }
+          });
+        clearInterval(fallbackRefresh);
+        fallbackRefresh = setInterval(() => onChange({ eventType: 'REFRESH', table: 'messages' }), 2000);
       },
       joinRoom(id, onTyping) {
         if (roomCh) sb.removeChannel(roomCh);
