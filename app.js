@@ -19,6 +19,7 @@ const ICONS = {
   crown: 'M3 7l4.500 4L12 4l4.500 7L21 7l-2 12H5z', hash: 'M5 9h15 M4 15h15 M10 3 8 21 M16 3l-2 18',
   search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M21 21l-4-4', info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 11v5 M12 8h.01', down: 'M6 9l6 6 6-6',
   palette: 'M12 3a9 9 0 1 0 0 18c2 0 2-1.5 1.5-2.5s0-2.5 2-2.500H18a3 3 0 0 0 3-3c0-6-4-10-9-10z M7.500 11h.01 M10 7.500h.01 M15 7.500h.01',
+  camera: 'M3 7h4l2-3h6l2 3h4v13H3z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   mic: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3', play: 'M8 5l11 7-11 7z', pause: 'M8 5v14 M16 5v14',
   pin: 'M12 17v5 M7 3h10l-1 7 3 4H5l3-4z', logout: 'M10 4H4v16h6 M15 8l4 4-4 4 M19 12H9'
 };
@@ -474,7 +475,8 @@ let lastTyping = 0;
 $('text').oninput = () => { grow(); if (Date.now() - lastTyping > 1800 && S.room.kind === 'channel') { lastTyping = Date.now(); api.typing(); } };
 $('text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); $('composer').requestSubmit(); } };
 $('attach').onclick = () => $('file').click();
-$('file').onchange = guard(async e => {
+$('camera').onclick = () => $('shot').click();
+$('file').onchange = $('shot').onchange = guard(async e => {
   const file = e.target.files[0], room = S.room.id; e.target.value = '';
   if (!file) return;
   const blob = await toWebp(file, 1280, 380000); if (!blob) return;

@@ -19,3 +19,12 @@
 
 /* روابط داخل الرسائل */
 .msg-link{color:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere;direction:ltr;unicode-bidi:isolate}
+
+/* زر الكاميرا يختفي أثناء الكتابة ليتسع مربع النص */
+.composer:has(#text:not(:placeholder-shown)) #camera{display:none}
+@media (max-width:480px){
+  .composer{gap:2px}
+  .composer>.icon{width:34px;min-width:34px;padding-inline:0}
+  .composer textarea{min-width:0;flex:1;padding-inline:4px}
+  .composer textarea:placeholder-shown{white-space:nowrap;overflow:hidden}
+}
