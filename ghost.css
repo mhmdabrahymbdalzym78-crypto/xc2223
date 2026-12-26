@@ -1,0 +1,6 @@
+.ghost-dlg[open]{display:flex;flex-direction:column;width:min(440px,94vw);height:min(640px,86vh);padding:12px;gap:10px}
+.ghost-dlg header{display:flex;align-items:center;gap:8px}
+.ghost-dlg header b{flex:1;font-size:18px}
+.ghost-msgs{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+.ghost-form{display:flex;gap:8px}
+.ghost-form input{flex:1;min-width:0}
