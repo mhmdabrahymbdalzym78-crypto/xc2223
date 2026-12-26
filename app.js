@@ -174,6 +174,8 @@ function scheduleRefresh() {
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(guard(async () => {
     const before = new Set(S.msgs.map(m => m.id));
+    // الإعلان يُفحص مع كل تحديث (كل 5 ثوانٍ) حتى يظهر ويختفي بسرعة
+    api.announcement().then(t => { if (t !== S.announcement) { S.announcement = t; renderAnnouncement(); } }).catch(e => console.warn('announcement', e));
     await loadMessages();
     if (S.msgs.some(m => !before.has(m.id) && m.sender_id !== S.me)) beep();
     // محادثة خاصة جديدة بدأها طرف آخر
