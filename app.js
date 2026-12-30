@@ -506,6 +506,11 @@ function beep() {
 }
 $('sound').onclick = () => { S.sound = !S.sound; $('sound').replaceChildren(icon(S.sound ? 'sound' : 'mute')); };
 $('theme').onclick = () => { const d = document.documentElement.dataset; d.theme = d.theme === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('nexus_theme', d.theme); } catch {} };
+$('logout').onclick = guard(async () => {
+  if (!confirm('هل تريد تسجيل الخروج؟')) return;
+  await api.signOut();
+  location.reload();
+});
 try { document.documentElement.dataset.theme = localStorage.getItem('nexus_theme') || 'dark'; } catch {}
 $('search').oninput = e => { S.query = e.target.value.trim().toLowerCase(); renderMessages(); };
 $('member-search').oninput = renderSide;
