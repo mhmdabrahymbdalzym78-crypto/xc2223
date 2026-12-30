@@ -21,7 +21,10 @@ const ICONS = {
   palette: 'M12 3a9 9 0 1 0 0 18c2 0 2-1.5 1.5-2.5s0-2.5 2-2.500H18a3 3 0 0 0 3-3c0-6-4-10-9-10z M7.500 11h.01 M10 7.500h.01 M15 7.500h.01',
   camera: 'M3 7h4l2-3h6l2 3h4v13H3z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   mic: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3', play: 'M8 5l11 7-11 7z', pause: 'M8 5v14 M16 5v14',
-  pin: 'M12 17v5 M7 3h10l-1 7 3 4H5l3-4z', logout: 'M10 4H4v16h6 M15 8l4 4-4 4 M19 12H9'
+  pin: 'M12 17v5 M7 3h10l-1 7 3 4H5l3-4z', logout: 'M10 4H4v16h6 M15 8l4 4-4 4 M19 12H9',
+  clip: 'M21.44 11.05 12.25 20.24a5.5 5.5 0 0 1-7.78-7.78l8.49-8.49a3.5 3.5 0 0 1 4.95 4.95l-8.49 8.49a1.5 1.5 0 0 1-2.12-2.12l7.07-7.07',
+  download: 'M12 3v12 M7.5 10.500 12 15l4.500-4.500 M5 21h14',
+  file: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6'
 };
 function icon(name) {
   const NS = 'http://www.w3.org/2000/svg';
@@ -305,7 +308,7 @@ function renderHeader() {
   $('room-title').textContent = p ? p.display_name : r.name;
   $('room-sub').textContent = p ? (S.online.has(p.id) ? 'متصل الآن' : 'محادثة خاصة') : r.description || '';
 }
-const preview = m => m.body || (m.audio_path ? '🎤 رسالة صوتية' : '📷 صورة');
+const preview = m => m.body || (m.audio_path ? '🎤 رسالة صوتية' : m.video_path ? '🎞️ فيديو' : m.file_path ? `📎 ${m.file_name || 'ملف'}` : '📷 صورة');
 function jump(id) {
   const n = document.querySelector(`[data-id="${CSS.escape(id)}"]`);
   if (!n) return;
@@ -361,7 +364,9 @@ function bubble(m) {
     img.onclick = () => { $('image-full').src = img.src; $('image-dlg').showModal(); };
     box.append(img);
   }
+  if (m.video_path) box.append(videoUi(m));
   if (m.audio_path) box.append(voiceUi(m));
+  if (m.file_path) box.append(fileUi(m));
   if (m.body) box.append(el('div', { className: 'body' }, ...linkify(m.body)));
   const meta = el('div', { className: 'meta' }, el('time', { textContent: new Date(m.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) }));
   const reacted = e => m.reactions.some(r => r.emoji === e && r.user_id === S.me);
@@ -484,6 +489,19 @@ $('file').onchange = $('shot').onchange = guard(async e => {
   const blob = await toWebp(file, 1280, 380000); if (!blob) return;
   toast('جارٍ رفع الصورة…');
   await api.sendImage(room, blob, '', S.reply?.id || null);
+  S.reply = null; renderReply(); await loadMessages(); $('messages').scrollTop = $('messages').scrollHeight;
+  S.recent = await api.recent(); renderSide(); api.cleanup();
+});
+const MAX_ATTACH = 80 * 1024 * 1024; // 80 ميجابايت: الحد الأقصى للفيديو وأي ملف آخر
+$('clip').onclick = () => $('anyfile').click();
+$('anyfile').onchange = guard(async e => {
+  const file = e.target.files[0], room = S.room.id; e.target.value = '';
+  if (!file) return;
+  if (file.size > MAX_ATTACH) return toast('الحجم أكبر من 80 ميجابايت، اختر ملفًا أصغر');
+  const isVideo = /^video\//.test(file.type) || /\.(mp4|webm|mov|m4v)$/i.test(file.name);
+  toast(isVideo ? 'جارٍ رفع الفيديو…' : 'جارٍ رفع الملف…');
+  if (isVideo) await api.sendVideo(room, file, S.reply?.id || null);
+  else await api.sendFile(room, file, S.reply?.id || null);
   S.reply = null; renderReply(); await loadMessages(); $('messages').scrollTop = $('messages').scrollHeight;
   S.recent = await api.recent(); renderSide(); api.cleanup();
 });
@@ -656,6 +674,49 @@ function voiceUi(m) {
   if (VOICE.id === m.id) VOICE.ui = ui;
   ui.sync();
   return node;
+}
+
+/* مشغل الفيديو الخاص بالموقع + زر تحميل */
+function videoUi(m) {
+  const vid = el('video', { className: 'vid', controls: true, preload: 'metadata', playsInline: true });
+  api.videoUrl(m.video_path).then(u => vid.src = u).catch(() => toast('تعذّر تحميل الفيديو'));
+  const dl = el('button', { type: 'button', className: 'dl-btn', title: 'تحميل الفيديو' }, icon('download'));
+  dl.onclick = guard(async () => {
+    const u = await api.videoUrl(m.video_path);
+    const a = el('a', { href: u, download: m.file_name || 'video.mp4' });
+    document.body.append(a); a.click(); a.remove();
+  });
+  return el('div', { className: 'video-box' }, vid, dl);
+}
+
+/* حجم الملف بصيغة مقروءة */
+function fmtBytes(n) {
+  if (n == null) return '';
+  const u = ['بايت', 'كيلوبايت', 'ميجابايت', 'جيجابايت'];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(n < 10 && i > 0 ? 1 : 0)} ${u[i]}`;
+}
+
+/* بطاقة ملف عام (أي نوع)؛ إن كان صوتيًا نضيف مشغلًا مباشرًا تحته */
+function fileUi(m) {
+  const isAudio = /\.(mp3|wav|m4a|aac|flac|ogg|opus|weba)$/i.test(m.file_name || '');
+  const dl = el('button', { type: 'button', className: 'dl-btn', title: 'تحميل الملف' }, icon('download'));
+  dl.onclick = guard(async () => {
+    const u = await api.fileUrl(m.file_path);
+    const a = el('a', { href: u, download: m.file_name || 'file' });
+    document.body.append(a); a.click(); a.remove();
+  });
+  const row = el('div', { className: 'file-card' },
+    el('span', { className: 'file-ic' }, icon(isAudio ? 'mic' : 'file')),
+    el('div', { className: 'file-meta' },
+      el('b', { textContent: m.file_name || 'ملف', title: m.file_name || '' }),
+      el('small', { textContent: fmtBytes(m.file_size) })),
+    dl);
+  if (!isAudio) return el('div', { className: 'file-box' }, row);
+  const a = el('audio', { className: 'file-audio', controls: true, preload: 'none' });
+  api.fileUrl(m.file_path).then(u => a.src = u).catch(() => {});
+  return el('div', { className: 'file-box' }, row, a);
 }
 
 /* تسجيل رسالة صوتية: صوت Opus منخفض الحجم (دقيقتان ≈ 360 كيلوبايت) */

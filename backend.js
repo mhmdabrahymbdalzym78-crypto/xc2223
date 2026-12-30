@@ -26,7 +26,7 @@
       async isAdmin() { return ok(await sb.rpc('is_admin')); },
       async profiles() { return ok(await sb.from('profiles').select('id,display_name,avatar_path').order('display_name').limit(1000)); },
       async rooms() { return ok(await sb.from('rooms').select('*').order('position')); },
-      async recent() { return ok(await sb.from('messages').select('id,room_id,sender_id,body,image_path,audio_path,audio_ms,created_at').order('created_at', { ascending: false }).limit(200)); },
+      async recent() { return ok(await sb.from('messages').select('id,room_id,sender_id,body,image_path,audio_path,audio_ms,video_path,file_path,file_name,file_size,created_at').order('created_at', { ascending: false }).limit(200)); },
       async stats() { return ok(await sb.rpc('admin_stats')); },
       // تطلب من السيرفر مسح ملفات الرسائل المحذوفة؛ فشلها لا يعطل التطبيق
       cleanup() { sb.functions.invoke('cleanup').then(r => r.error && console.warn('cleanup', r.error)); },
@@ -50,6 +50,26 @@
         try { ok(await sb.from('messages').insert({ room_id: room, body: '', reply_to: reply, audio_path: path, audio_ms: ms })); }
         catch (e) { await sb.storage.from('chat-audio').remove([path]); throw e; }
       },
+      // فيديو: نرفع الملف كما هو (حتى 80 ميجابايت) ثم نسجل الرسالة
+      async sendVideo(room, file, reply) {
+        const known = { mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/mp4' };
+        let ext = (file.name.split('.').pop() || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (!known[ext]) ext = 'mp4';
+        const path = `${room}/${uid}/${crypto.randomUUID()}.${ext}`;
+        ok(await sb.storage.from('chat-videos').upload(path, file, { contentType: known[ext] }));
+        try { ok(await sb.from('messages').insert({ room_id: room, body: '', reply_to: reply, video_path: path, file_name: file.name.slice(0, 150), file_size: file.size })); }
+        catch (e) { await sb.storage.from('chat-videos').remove([path]); throw e; }
+      },
+      // أي ملف آخر (صوت مرفوع، مستند، أي نوع) حتى 80 ميجابايت
+      async sendFile(room, file, reply) {
+        const name = (file.name || 'ملف').slice(0, 150);
+        let ext = (name.includes('.') ? name.split('.').pop() : 'bin').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10);
+        if (!ext) ext = 'bin';
+        const path = `${room}/${uid}/${crypto.randomUUID()}.${ext}`;
+        ok(await sb.storage.from('chat-files').upload(path, file, { contentType: file.type || 'application/octet-stream' }));
+        try { ok(await sb.from('messages').insert({ room_id: room, body: '', reply_to: reply, file_path: path, file_name: name, file_size: file.size })); }
+        catch (e) { await sb.storage.from('chat-files').remove([path]); throw e; }
+      },
       // روابط موقعة مؤقتة: صور وصوتيات المحادثات ليست عامة
       async signed(bucket, path) {
         const key = bucket + '/' + path, hit = urls.get(key);
@@ -60,10 +80,14 @@
       },
       imageUrl(path) { return this.signed('chat-images', path); },
       audioUrl(path) { return this.signed('chat-audio', path); },
+      videoUrl(path) { return this.signed('chat-videos', path); },
+      fileUrl(path) { return this.signed('chat-files', path); },
       avatarUrl: path => sb.storage.from('avatars').getPublicUrl(path).data.publicUrl,
       async remove(m) {
         if (m.image_path) await sb.storage.from('chat-images').remove([m.image_path]);
         if (m.audio_path) await sb.storage.from('chat-audio').remove([m.audio_path]);
+        if (m.video_path) await sb.storage.from('chat-videos').remove([m.video_path]);
+        if (m.file_path) await sb.storage.from('chat-files').remove([m.file_path]);
         ok(await sb.from('messages').delete().eq('id', m.id));
       },
       async react(message_id, emoji, on) {
@@ -134,7 +158,7 @@
       .map(([id, display_name]) => ({ id, display_name, avatar_path: null }));
     const rooms = [{ id: 'c0', kind: 'channel', name: 'الغرفة العامة', description: 'مساحة النقاش المفتوحة لكل الأعضاء' }];
     let n = 0, changed = () => {};
-    const msg = (room_id, sender_id, body, min, extra = {}) => ({ id: 'm' + ++n, room_id, sender_id, body, created_at: ago(min), reactions: [], reply_to: null, image_path: null, audio_path: null, audio_ms: null, pinned: false, ...extra });
+    const msg = (room_id, sender_id, body, min, extra = {}) => ({ id: 'm' + ++n, room_id, sender_id, body, created_at: ago(min), reactions: [], reply_to: null, image_path: null, audio_path: null, audio_ms: null, video_path: null, file_path: null, file_name: null, file_size: null, pinned: false, ...extra });
     let list = [
       msg('c0', 's', 'أهلًا بالجميع في NEXUS ✨ مرحبًا بكل عضو جديد.', 52, { pinned: true, reactions: [{ user_id: 'o', emoji: '🔥' }, { user_id: 'l', emoji: '❤️' }] }),
       msg('c0', 'o', 'الشكل الجديد فخم جدًا 👏', 31),
@@ -149,13 +173,15 @@
       async isActive() { return true; }, async isAdmin() { return true; },
       async profiles() { return people; }, async rooms() { return rooms; },
       async recent() { return [...list].sort((a, b) => b.created_at.localeCompare(a.created_at)); },
-      async stats() { return { texts: list.filter(m => !m.image_path && !m.audio_path).length, images: list.filter(m => m.image_path).length, voices: list.filter(m => m.audio_path).length, bytes: 3.2e6 }; },
+      async stats() { return { texts: list.filter(m => !m.image_path && !m.audio_path && !m.video_path && !m.file_path).length, images: list.filter(m => m.image_path).length, voices: list.filter(m => m.audio_path).length, videos: list.filter(m => m.video_path).length, files: list.filter(m => m.file_path).length, bytes: 3.2e6 }; },
       cleanup() {},
       async messages(r) { return list.filter(m => m.room_id === r); },
       async send(r, body, reply_to, image_path = null) { list.push(msg(r, 'me', body, 0, { reply_to, image_path })); done(); },
       async sendImage(r, blob, body, reply) { await this.send(r, body, reply, URL.createObjectURL(blob)); },
       async sendVoice(r, blob, ms, reply) { list.push(msg(r, 'me', '', 0, { reply_to: reply, audio_path: URL.createObjectURL(blob), audio_ms: ms })); done(); },
-      async imageUrl(p) { return p; }, async audioUrl(p) { return p; }, avatarUrl: p => p,
+      async sendVideo(r, file, reply) { list.push(msg(r, 'me', '', 0, { reply_to: reply, video_path: URL.createObjectURL(file), file_name: file.name, file_size: file.size })); done(); },
+      async sendFile(r, file, reply) { list.push(msg(r, 'me', '', 0, { reply_to: reply, file_path: URL.createObjectURL(file), file_name: file.name, file_size: file.size })); done(); },
+      async imageUrl(p) { return p; }, async audioUrl(p) { return p; }, async videoUrl(p) { return p; }, async fileUrl(p) { return p; }, avatarUrl: p => p,
       async remove(m) { list = list.filter(x => x.id !== m.id); done(); },
       async react(id, emoji, on) { const m = list.find(x => x.id === id); m.reactions = on ? [...m.reactions, { user_id: 'me', emoji }] : m.reactions.filter(r => !(r.user_id === 'me' && r.emoji === emoji)); done(); },
       async saveProfile(name, blob) { people[0].display_name = name; if (blob) people[0].avatar_path = URL.createObjectURL(blob); },
