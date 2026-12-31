@@ -31,7 +31,7 @@
       // تطلب من السيرفر مسح ملفات الرسائل المحذوفة؛ فشلها لا يعطل التطبيق
       cleanup() { sb.functions.invoke('cleanup').then(r => r.error && console.warn('cleanup', r.error)); },
       // فحص آلي لمحتوى صورة/فيديو بعد إرساله؛ لا يحذف ولا يحظر، فقط يبلّغ المشرف عند الاشتباه
-      moderate(message_id) { sb.functions.invoke('moderate', { body: { message_id } }).then(r => r.error && console.warn('moderate', r.error)); },
+      moderate(message_id) { sb.functions.invoke('quick-endpoint', { body: { message_id } }).then(r => r.error && console.warn('moderate', r.error)); },
       async messages(room) {
         return ok(await sb.from('messages').select('*, reactions(user_id,emoji)').eq('room_id', room)
           .order('created_at', { ascending: false }).limit(250)).reverse();
