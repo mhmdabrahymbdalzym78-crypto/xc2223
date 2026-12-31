@@ -30,6 +30,8 @@
       async stats() { return ok(await sb.rpc('admin_stats')); },
       // تطلب من السيرفر مسح ملفات الرسائل المحذوفة؛ فشلها لا يعطل التطبيق
       cleanup() { sb.functions.invoke('cleanup').then(r => r.error && console.warn('cleanup', r.error)); },
+      // فحص آلي لمحتوى صورة/فيديو بعد إرساله؛ لا يحذف ولا يحظر، فقط يبلّغ المشرف عند الاشتباه
+      moderate(message_id) { sb.functions.invoke('moderate', { body: { message_id } }).then(r => r.error && console.warn('moderate', r.error)); },
       async messages(room) {
         return ok(await sb.from('messages').select('*, reactions(user_id,emoji)').eq('room_id', room)
           .order('created_at', { ascending: false }).limit(250)).reverse();
@@ -38,8 +40,10 @@
       async sendImage(room, blob, body, reply) {
         const path = `${room}/${uid}/${crypto.randomUUID()}.webp`;
         ok(await sb.storage.from('chat-images').upload(path, blob, { contentType: 'image/webp' }));
-        try { await this.send(room, body, reply, path); }
+        let row;
+        try { row = ok(await sb.from('messages').insert({ room_id: room, body, reply_to: reply, image_path: path }).select('id').single()); }
         catch (e) { await sb.storage.from('chat-images').remove([path]); throw e; }
+        this.moderate(row.id);
       },
       // الصوتيات: نرفع الملف أولًا ثم نسجل الرسالة، وإن فشل التسجيل نحذف الملف
       async sendVoice(room, blob, ms, reply) {
@@ -57,8 +61,10 @@
         if (!known[ext]) ext = 'mp4';
         const path = `${room}/${uid}/${crypto.randomUUID()}.${ext}`;
         ok(await sb.storage.from('chat-videos').upload(path, file, { contentType: known[ext] }));
-        try { ok(await sb.from('messages').insert({ room_id: room, body: '', reply_to: reply, video_path: path, file_name: file.name.slice(0, 150), file_size: file.size })); }
+        let row;
+        try { row = ok(await sb.from('messages').insert({ room_id: room, body: '', reply_to: reply, video_path: path, file_name: file.name.slice(0, 150), file_size: file.size }).select('id').single()); }
         catch (e) { await sb.storage.from('chat-videos').remove([path]); throw e; }
+        this.moderate(row.id);
       },
       // أي ملف آخر (صوت مرفوع، مستند، أي نوع) حتى 80 ميجابايت
       async sendFile(room, file, reply) {

@@ -347,7 +347,7 @@ begin
   return coalesce((
     select json_agg(json_build_object(
       'id', r.id, 'status', r.status, 'reason', r.reason, 'room_id', r.room_id,
-      'room_kind', rooms.kind, 'reporter', reporter.display_name, 'target', target.display_name,
+      'room_kind', rooms.kind, 'reporter', coalesce(reporter.display_name, 'كشف آلي'), 'target', target.display_name,
       'message_body', r.message_body, 'has_image', r.has_image, 'has_audio', r.has_audio,
       'message_created_at', r.message_created_at, 'created_at', r.created_at,
       'context', (
