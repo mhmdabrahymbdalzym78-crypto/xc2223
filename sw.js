@@ -1,6 +1,6 @@
 // يخزّن ملفات الموقع فقط ليفتح بسرعة. طلبات Supabase (الحسابات والرسائل والصور) لا تُخزَّن أبدًا.
-const CACHE = 'nexus-v1';
-const SHELL = ['/', '/styles.css', '/luxe.css', '/app.js', '/backend.js', '/fx.js', '/config.js', '/icon-192.png'];
+const CACHE = 'nexus-v2';
+const SHELL = ['/', '/styles.css', '/luxe.css', '/app.js', '/backend.js', '/call.js', '/call.css', '/fx.js', '/config.js', '/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
@@ -19,7 +19,10 @@ self.addEventListener('push', e => {
     body: data.body || '',
     icon: '/icon-192.png',
     badge: '/icon-192.png',
-    tag: data.room_id ? 'dm-' + data.room_id : undefined,
+    tag: data.room_id ? (data.type === 'call' ? 'call-' : 'dm-') + data.room_id : undefined,
+    renotify: !!data.room_id,
+    requireInteraction: data.type === 'call',
+    vibrate: data.type === 'call' ? [600, 200, 600, 200, 600] : [200],
     data: { room_id: data.room_id || null },
   }));
 });

@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="luxe.css">
 <link rel="stylesheet" href="theme-galaxy.css">
 <link rel="stylesheet" href="voice.css">
+<link rel="stylesheet" href="call.css">
 <link rel="stylesheet" href="ghost.css">
 </head>
 <body>
@@ -97,6 +98,7 @@
       <div id="room-avatar"></div>
       <div class="titles"><h2 id="room-title"></h2><p id="room-sub"></p></div>
       <input id="search" class="search" placeholder="بحث في المحادثة…">
+      <button class="icon" id="call-btn" data-icon="phone" title="مكالمة صوتية" hidden></button>
       <button class="icon" id="sound" data-icon="sound" title="الصوت"></button>
       <button class="icon" id="notif" data-icon="bell-off" title="تفعيل إشعارات الرسائل الخاصة"></button>
       <button class="icon" id="info-btn" data-icon="info" title="معلومات المحادثة"></button>
@@ -174,12 +176,14 @@
 </dialog>
 
 <dialog id="image-dlg"><img id="image-full" alt="صورة مكبرة"><button class="btn" data-close>إغلاق</button></dialog>
+<div id="call" class="call" role="dialog" aria-label="مكالمة صوتية" hidden><div id="call-box"></div></div>
 <div id="toast" class="toast" role="status"></div>
 
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" crossorigin="anonymous"></script>
 <script src="backend.js"></script>
 <script src="app.js"></script>
+<script src="call.js"></script>
 <script src="ghost.js"></script>
 <script src="fx.js"></script>
 <script src="theme-galaxy.js"></script>

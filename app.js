@@ -11,6 +11,7 @@ function el(tag, props = {}, ...kids) {
 }
 
 const ICONS = {
+  phone: 'M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.100 4.200 2 2 0 0 1 4.100 2h3a2 2 0 0 1 2 1.700c.1 1 .4 1.900.7 2.800a2 2 0 0 1-.5 2.100L8.1 9.9a16 16 0 0 0 6 6l1.300-1.300a2 2 0 0 1 2.100-.5c.9.3 1.800.6 2.800.7a2 2 0 0 1 1.700 2z',
   mail: 'M3 6h18v12H3z M3 7l9 7 9-7', lock: 'M6 11h12v10H6z M8 11V7a4 4 0 0 1 8 0v4', bolt: 'M13 2 4 14h7l-1 8 9-12h-7z',
   moon: 'M20 14.5A8.5 8.5 0 1 1 9.500 4a7 7 0 0 0 10.500 10.500z', menu: 'M4 6h16 M4 12h16 M4 18h16', x: 'M6 6l12 12 M18 6 6 18',
   smile: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M8 14s1.500 2 4 2 4-2 4-2 M9 9h.01 M15 9h.01',
@@ -159,6 +160,7 @@ async function enter() {
   await api.heartbeat();
   S.online = new Set(await api.onlineUsers());
   renderSide(); renderHeader(); renderInfo();
+  initCalls();
   await refreshWarnings();
   window.addEventListener('beforeunload', () => { api.leavePresence(); });
   // يكتشف الحظر والأعضاء الجدد دوريًا (المنع الفعلي يحدث في السيرفر فورًا)
@@ -312,6 +314,7 @@ function renderHeader() {
   const p = r.kind === 'dm' ? otherOf(r) : null;
   $('room-avatar').replaceChildren(p ? avatar(p) : channelBadge());
   $('room-title').textContent = p ? p.display_name : r.name;
+  $('call-btn').hidden = !p;
   $('room-sub').textContent = p ? (S.online.has(p.id) ? 'متصل الآن' : 'محادثة خاصة') : r.description || '';
 }
 const preview = m => m.body || (m.audio_path ? '🎤 رسالة صوتية' : m.video_path ? '🎞️ فيديو' : m.file_path ? `📎 ${m.file_name || 'ملف'}` : '📷 صورة');
