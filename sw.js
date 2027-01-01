@@ -9,3 +9,27 @@ self.addEventListener('fetch', e => {
   e.respondWith(fetch(e.request).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; })
     .catch(() => caches.match(e.request).then(r => r || caches.match('/'))));
 });
+
+// إشعارات Push حقيقية: تظهر حتى لو الموقع مقفول تمامًا
+self.addEventListener('push', e => {
+  let data = {};
+  try { data = e.data?.json() || {}; } catch {}
+  const title = data.title || 'رسالة خاصة جديدة';
+  e.waitUntil(self.registration.showNotification(title, {
+    body: data.body || '',
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    tag: data.room_id ? 'dm-' + data.room_id : undefined,
+    data: { room_id: data.room_id || null },
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const roomId = e.notification.data?.room_id;
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) {
+      if ('focus' in c) { if (roomId) c.postMessage({ type: 'open-room', room_id: roomId }); return c.focus(); }
+    }
+    return clients.openWindow('/');
+  }));
+});

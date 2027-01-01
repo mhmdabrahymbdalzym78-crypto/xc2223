@@ -32,6 +32,11 @@
       cleanup() { sb.functions.invoke('cleanup').then(r => r.error && console.warn('cleanup', r.error)); },
       // فحص آلي لمحتوى صورة/فيديو بعد إرساله؛ لا يحذف ولا يحظر، فقط يبلّغ المشرف عند الاشتباه
       moderate(message_id) { sb.functions.invoke('quick-endpoint', { body: { message_id } }).then(r => r.error && console.warn('moderate', r.error)); },
+      // حفظ/حذف اشتراك إشعارات Push الحقيقية لهذا الجهاز
+      async savePushSubscription(endpoint, p256dh, auth_key) {
+        ok(await sb.from('push_subscriptions').upsert({ user_id: uid, endpoint, p256dh, auth_key }, { onConflict: 'endpoint' }));
+      },
+      async removePushSubscription(endpoint) { await sb.from('push_subscriptions').delete().eq('endpoint', endpoint); },
       async messages(room) {
         return ok(await sb.from('messages').select('*, reactions(user_id,emoji)').eq('room_id', room)
           .order('created_at', { ascending: false }).limit(250)).reverse();
@@ -181,6 +186,7 @@
       async recent() { return [...list].sort((a, b) => b.created_at.localeCompare(a.created_at)); },
       async stats() { return { texts: list.filter(m => !m.image_path && !m.audio_path && !m.video_path && !m.file_path).length, images: list.filter(m => m.image_path).length, voices: list.filter(m => m.audio_path).length, videos: list.filter(m => m.video_path).length, files: list.filter(m => m.file_path).length, bytes: 3.2e6 }; },
       cleanup() {},
+      async savePushSubscription() {}, async removePushSubscription() {},
       async messages(r) { return list.filter(m => m.room_id === r); },
       async send(r, body, reply_to, image_path = null) { list.push(msg(r, 'me', body, 0, { reply_to, image_path })); done(); },
       async sendImage(r, blob, body, reply) { await this.send(r, body, reply, URL.createObjectURL(blob)); },

@@ -149,7 +149,8 @@ async function enter() {
   S.announcement = await api.announcement();
   await loadDirectory();
   try { S.seen = JSON.parse(localStorage.getItem(seenKey())) || {}; } catch { S.seen = {}; }
-  S.notif = localStorage.getItem(notifKey()) === '1' && typeof Notification !== 'undefined' && Notification.permission === 'granted';
+  S.notif = localStorage.getItem(notifKey()) === '1' && typeof Notification !== 'undefined' && Notification.permission === 'granted'
+    && !!(await currentPushSub().catch(() => null));
   renderNotifButton();
   S.recent = await api.recent(); api.cleanup();
   $('auth').hidden = true; $('app').hidden = false; $('admin-btn').hidden = !S.admin;
@@ -182,19 +183,12 @@ function scheduleRefresh() {
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(guard(async () => {
     const before = new Set(S.msgs.map(m => m.id));
-    const beforeRecentIds = new Set(S.recent.map(m => m.id));
     // الإعلان يُفحص مع كل تحديث (كل 5 ثوانٍ) حتى يظهر ويختفي بسرعة
     api.announcement().then(t => { if (t !== S.announcement) { S.announcement = t; renderAnnouncement(); } }).catch(e => console.warn('announcement', e));
     await loadMessages();
     if (S.msgs.some(m => !before.has(m.id) && m.sender_id !== S.me)) beep();
     // محادثة خاصة جديدة بدأها طرف آخر
     [S.rooms, S.recent] = await Promise.all([api.rooms(), api.recent()]);
-    // إشعار الموقع بالخلفية عند وصول رسالة خاصة جديدة لم تُرسَل مني
-    for (const m of S.recent) {
-      if (beforeRecentIds.has(m.id) || m.sender_id === S.me) continue;
-      const room = S.rooms.find(r => r.id === m.room_id);
-      if (room?.kind === 'dm') notifyNewDm(m, room);
-    }
     if (!document.hidden) markSeen(S.room.id);
     renderSide();
   }), 150);
@@ -535,35 +529,46 @@ function beep() {
   } catch { /* الصوت اختياري */ }
 }
 $('sound').onclick = () => { S.sound = !S.sound; $('sound').replaceChildren(icon(S.sound ? 'sound' : 'mute')); };
-/* ===== إشعارات الرسائل الخاصة (تظهر فقط والموقع مفتوح في الخلفية) ===== */
+/* ===== إشعارات Push حقيقية للرسائل الخاصة (تعمل حتى لو الموقع مقفول تمامًا) ===== */
+// المفتاح العام فقط (ليس سرًا)، يقابل VAPID_PUBLIC_KEY في إعدادات Supabase Edge Functions
+const VAPID_PUBLIC_KEY = 'BHRiPFqNhspKV2AgSWSZpIKemRjJgwtHBFR-_6-9uK8tf7iSveHSbxPgV55J9wjTnitQZBn4S00DrOjXBgzXfE4';
+function urlBase64ToUint8Array(b64) {
+  const pad = '='.repeat((4 - b64.length % 4) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
+}
 function renderNotifButton() {
-  const on = S.notif && typeof Notification !== 'undefined' && Notification.permission === 'granted';
-  $('notif').replaceChildren(icon(on ? 'bell' : 'bell-off'));
-  $('notif').title = on ? 'إشعارات الرسائل الخاصة: مفعّلة' : 'تفعيل إشعارات الرسائل الخاصة';
+  $('notif').replaceChildren(icon(S.notif ? 'bell' : 'bell-off'));
+  $('notif').title = S.notif ? 'إشعارات الرسائل الخاصة: مفعّلة' : 'تفعيل إشعارات الرسائل الخاصة';
+}
+async function currentPushSub() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
+  const reg = await navigator.serviceWorker.ready;
+  return reg.pushManager.getSubscription();
 }
 $('notif').onclick = guard(async () => {
-  if (typeof Notification === 'undefined') { toast('الإشعارات غير مدعومة في هذا المتصفح'); return; }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) { toast('الإشعارات الحقيقية غير مدعومة في هذا المتصفح'); return; }
   if (!S.notif) {
     let perm = Notification.permission;
     if (perm === 'default') perm = await Notification.requestPermission();
-    if (perm !== 'granted') { toast(perm === 'denied' ? 'الإشعارات محظورة من إعدادات المتصفح' : 'لم يتم منح الإذن'); renderNotifButton(); return; }
-    S.notif = true; toast('تم تفعيل إشعارات الرسائل الخاصة');
+    if (perm !== 'granted') { toast(perm === 'denied' ? 'الإشعارات محظورة من إعدادات المتصفح' : 'لم يتم منح الإذن'); return; }
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) });
+    const j = sub.toJSON();
+    await api.savePushSubscription(j.endpoint, j.keys.p256dh, j.keys.auth);
+    S.notif = true; toast('تم تفعيل الإشعارات الحقيقية');
   } else {
-    S.notif = false; toast('تم إيقاف إشعارات الرسائل الخاصة');
+    const sub = await currentPushSub();
+    if (sub) { await api.removePushSubscription(sub.endpoint); await sub.unsubscribe(); }
+    S.notif = false; toast('تم إيقاف الإشعارات');
   }
   try { localStorage.setItem(notifKey(), S.notif ? '1' : '0'); } catch {}
   renderNotifButton();
 });
-function notifyNewDm(m, room) {
-  if (!S.notif || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
-  if (!document.hidden) return; // الشرط المطلوب: فقط لما الموقع في الخلفية
-  const sender = S.people.get(m.sender_id);
-  const body = m.body?.trim() || (m.image_path ? 'صورة' : m.video_path ? 'فيديو' : m.audio_path ? 'رسالة صوتية' : m.file_path ? 'ملف' : 'رسالة جديدة');
-  try {
-    const n = new Notification(sender?.display_name || 'رسالة خاصة جديدة', { body, tag: 'dm-' + room.id });
-    n.onclick = () => { window.focus(); openRoom(room.id); n.close(); };
-  } catch { /* بعض المتصفحات قد ترفض؛ لا يعطل التطبيق */ }
-}
+navigator.serviceWorker?.addEventListener('message', e => {
+  if (e.data?.type === 'open-room' && e.data.room_id) openRoom(e.data.room_id);
+});
 $('theme').onclick = () => { const d = document.documentElement.dataset; d.theme = d.theme === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('nexus_theme', d.theme); } catch {} };
 $('logout').onclick = guard(async () => {
   if (!confirm('هل تريد تسجيل الخروج؟')) return;
