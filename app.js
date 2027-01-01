@@ -24,7 +24,9 @@ const ICONS = {
   pin: 'M12 17v5 M7 3h10l-1 7 3 4H5l3-4z', logout: 'M10 4H4v16h6 M15 8l4 4-4 4 M19 12H9',
   clip: 'M21.44 11.05 12.25 20.24a5.5 5.5 0 0 1-7.78-7.78l8.49-8.49a3.5 3.5 0 0 1 4.95 4.95l-8.49 8.49a1.5 1.5 0 0 1-2.12-2.12l7.07-7.07',
   download: 'M12 3v12 M7.5 10.500 12 15l4.500-4.500 M5 21h14',
-  file: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6'
+  file: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6',
+  bell: 'M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9 M13.730 21a2 2 0 0 1-3.460 0',
+  'bell-off': 'M18 8a6 6 0 0 0-9.39-4.93 M6.26 6.26A6 6 0 0 0 6 8c0 7-3 9-3 9h14 M18 8c0 5.500 1.85 7.770 2.630 8.560 M1 1l22 22 M13.730 21a2 2 0 0 1-3.460 0'
 };
 function icon(name) {
   const NS = 'http://www.w3.org/2000/svg';
@@ -119,8 +121,9 @@ $('auth-form').onsubmit = async e => {
 };
 
 /* ===== التطبيق ===== */
-const S = { me: null, admin: false, people: new Map(), rooms: [], room: null, msgs: [], messageFingerprint: '', online: new Set(), reply: null, query: '', open: null, sound: true, recent: [], filter: 'all', seen: {}, announcement: null };
+const S = { me: null, admin: false, people: new Map(), rooms: [], room: null, msgs: [], messageFingerprint: '', online: new Set(), reply: null, query: '', open: null, sound: true, notif: false, recent: [], filter: 'all', seen: {}, announcement: null };
 const seenKey = () => 'nexus_seen_' + S.me;
+const notifKey = () => 'nexus_notif_' + S.me;
 function markSeen(id) {
   S.seen[id] = Date.now();
   try { localStorage.setItem(seenKey(), JSON.stringify(S.seen)); } catch {}
@@ -146,6 +149,8 @@ async function enter() {
   S.announcement = await api.announcement();
   await loadDirectory();
   try { S.seen = JSON.parse(localStorage.getItem(seenKey())) || {}; } catch { S.seen = {}; }
+  S.notif = localStorage.getItem(notifKey()) === '1' && typeof Notification !== 'undefined' && Notification.permission === 'granted';
+  renderNotifButton();
   S.recent = await api.recent(); api.cleanup();
   $('auth').hidden = true; $('app').hidden = false; $('admin-btn').hidden = !S.admin;
   await openRoom(S.rooms[0].id);
@@ -177,12 +182,19 @@ function scheduleRefresh() {
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(guard(async () => {
     const before = new Set(S.msgs.map(m => m.id));
+    const beforeRecentIds = new Set(S.recent.map(m => m.id));
     // الإعلان يُفحص مع كل تحديث (كل 5 ثوانٍ) حتى يظهر ويختفي بسرعة
     api.announcement().then(t => { if (t !== S.announcement) { S.announcement = t; renderAnnouncement(); } }).catch(e => console.warn('announcement', e));
     await loadMessages();
     if (S.msgs.some(m => !before.has(m.id) && m.sender_id !== S.me)) beep();
     // محادثة خاصة جديدة بدأها طرف آخر
     [S.rooms, S.recent] = await Promise.all([api.rooms(), api.recent()]);
+    // إشعار الموقع بالخلفية عند وصول رسالة خاصة جديدة لم تُرسَل مني
+    for (const m of S.recent) {
+      if (beforeRecentIds.has(m.id) || m.sender_id === S.me) continue;
+      const room = S.rooms.find(r => r.id === m.room_id);
+      if (room?.kind === 'dm') notifyNewDm(m, room);
+    }
     if (!document.hidden) markSeen(S.room.id);
     renderSide();
   }), 150);
@@ -523,6 +535,35 @@ function beep() {
   } catch { /* الصوت اختياري */ }
 }
 $('sound').onclick = () => { S.sound = !S.sound; $('sound').replaceChildren(icon(S.sound ? 'sound' : 'mute')); };
+/* ===== إشعارات الرسائل الخاصة (تظهر فقط والموقع مفتوح في الخلفية) ===== */
+function renderNotifButton() {
+  const on = S.notif && typeof Notification !== 'undefined' && Notification.permission === 'granted';
+  $('notif').replaceChildren(icon(on ? 'bell' : 'bell-off'));
+  $('notif').title = on ? 'إشعارات الرسائل الخاصة: مفعّلة' : 'تفعيل إشعارات الرسائل الخاصة';
+}
+$('notif').onclick = guard(async () => {
+  if (typeof Notification === 'undefined') { toast('الإشعارات غير مدعومة في هذا المتصفح'); return; }
+  if (!S.notif) {
+    let perm = Notification.permission;
+    if (perm === 'default') perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast(perm === 'denied' ? 'الإشعارات محظورة من إعدادات المتصفح' : 'لم يتم منح الإذن'); renderNotifButton(); return; }
+    S.notif = true; toast('تم تفعيل إشعارات الرسائل الخاصة');
+  } else {
+    S.notif = false; toast('تم إيقاف إشعارات الرسائل الخاصة');
+  }
+  try { localStorage.setItem(notifKey(), S.notif ? '1' : '0'); } catch {}
+  renderNotifButton();
+});
+function notifyNewDm(m, room) {
+  if (!S.notif || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  if (!document.hidden) return; // الشرط المطلوب: فقط لما الموقع في الخلفية
+  const sender = S.people.get(m.sender_id);
+  const body = m.body?.trim() || (m.image_path ? 'صورة' : m.video_path ? 'فيديو' : m.audio_path ? 'رسالة صوتية' : m.file_path ? 'ملف' : 'رسالة جديدة');
+  try {
+    const n = new Notification(sender?.display_name || 'رسالة خاصة جديدة', { body, tag: 'dm-' + room.id });
+    n.onclick = () => { window.focus(); openRoom(room.id); n.close(); };
+  } catch { /* بعض المتصفحات قد ترفض؛ لا يعطل التطبيق */ }
+}
 $('theme').onclick = () => { const d = document.documentElement.dataset; d.theme = d.theme === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('nexus_theme', d.theme); } catch {} };
 $('logout').onclick = guard(async () => {
   if (!confirm('هل تريد تسجيل الخروج؟')) return;
