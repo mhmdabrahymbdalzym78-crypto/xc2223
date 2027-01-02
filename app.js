@@ -144,6 +144,20 @@ async function refreshWarnings() {
     await refreshWarnings();
   });
 }
+async function refreshMute() {
+  const mute = await api.myMute();
+  const bar = $('mute-bar');
+  if (!mute) { bar.hidden = true; return; }
+  bar.hidden = false;
+  const until = new Date(mute.muted_until).toLocaleString('ar-EG', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' });
+  bar.textContent = `⛔ تم كتمك — السبب: ${mute.reason} — حتى: ${until}` + (mute.has_open_appeal ? ' (اعتراضك قيد المراجعة)' : ' — اضغط هنا للاعتراض');
+  bar.onclick = mute.has_open_appeal ? null : guard(async () => {
+    const msg = prompt('اكتب سبب اعتراضك على العقوبة (اختياري):', '') ?? '';
+    await api.submitMuteAppeal(msg.trim());
+    toast('تم إرسال اعتراضك للمراجعة');
+    await refreshMute();
+  });
+}
 
 async function enter() {
   S.me = await api.session() || (api.demo ? 'me' : null);
@@ -165,6 +179,7 @@ async function enter() {
   renderSide(); renderHeader(); renderInfo();
   initCalls();
   await refreshWarnings();
+  await refreshMute();
   window.addEventListener('beforeunload', () => { api.leavePresence(); });
   // يكتشف الحظر والأعضاء الجدد دوريًا (المنع الفعلي يحدث في السيرفر فورًا)
   setInterval(guard(async () => {
@@ -172,6 +187,7 @@ async function enter() {
     await api.heartbeat();
     S.online = new Set(await api.onlineUsers());
     await refreshWarnings();
+    await refreshMute();
     renderSide(); renderHeader(); renderInfo();
     const announcement = await api.announcement();
     if (announcement !== S.announcement) { S.announcement = announcement; renderAnnouncement(); }
