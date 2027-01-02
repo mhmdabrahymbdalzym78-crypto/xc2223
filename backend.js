@@ -39,10 +39,12 @@
       async removePushSubscription(endpoint) { await sb.from('push_subscriptions').delete().eq('endpoint', endpoint); },
       // المكالمات الصوتية
       onCallChange(fn) { callChanged = fn; },
-      async calls() { return ok(await sb.from('calls').select('*').order('created_at', { ascending: false }).limit(10)); },
-      async startCall(rid, sdp) { return ok(await sb.rpc('start_call', { rid, sdp })); },
-      async answerCall(cid, sdp) { return ok(await sb.rpc('answer_call', { cid, sdp })); },
-      async endCall(cid) { ok(await sb.rpc('end_call', { cid })); },
+      async callState() { return ok(await sb.rpc('call_state')); },
+      async callCreate(rid, with_video) { return ok(await sb.rpc('call_create', { rid, with_video })); },
+      async callInvite(cid, target) { ok(await sb.rpc('call_invite', { cid, target })); },
+      async callJoin(cid) { return ok(await sb.rpc('call_join', { cid })); },
+      async callLeave(cid, target = null) { ok(await sb.rpc('call_leave', { cid, target })); },
+      async callSignal(cid, target, kind, sdp) { ok(await sb.rpc('call_signal', { cid, target, kind, sdp })); },
       async messages(room) {
         return ok(await sb.from('messages').select('*, reactions(user_id,emoji)').eq('room_id', room)
           .order('created_at', { ascending: false }).limit(250)).reverse();
@@ -151,6 +153,8 @@
           .on('postgres_changes', { event: '*', schema: 'public', table: 'reactions' }, onChange)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'warnings' }, onChange)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'calls' }, () => callChanged())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'call_members' }, () => callChanged())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'call_signals' }, () => callChanged())
         lobby.on('presence', { event: 'sync' }, () => onOnline(Object.keys(lobby.presenceState())))
           .subscribe(s => {
             if (s === 'SUBSCRIBED') {
@@ -194,7 +198,7 @@
       async stats() { return { texts: list.filter(m => !m.image_path && !m.audio_path && !m.video_path && !m.file_path).length, images: list.filter(m => m.image_path).length, voices: list.filter(m => m.audio_path).length, videos: list.filter(m => m.video_path).length, files: list.filter(m => m.file_path).length, bytes: 3.2e6 }; },
       cleanup() {},
       async savePushSubscription() {}, async removePushSubscription() {},
-      onCallChange() {}, async calls() { return []; }, async startCall() { throw new Error('unsupported_call'); }, async answerCall() { return false; }, async endCall() {},
+      onCallChange() {}, async callState() { return []; }, async callCreate() { throw new Error('unsupported_call'); }, async callInvite() {}, async callJoin() { return null; }, async callLeave() {}, async callSignal() {},
       async messages(r) { return list.filter(m => m.room_id === r); },
       async send(r, body, reply_to, image_path = null) { list.push(msg(r, 'me', body, 0, { reply_to, image_path })); done(); },
       async sendImage(r, blob, body, reply) { await this.send(r, body, reply, URL.createObjectURL(blob)); },
